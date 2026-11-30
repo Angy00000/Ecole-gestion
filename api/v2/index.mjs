@@ -2827,19 +2827,42 @@ const detailsEmploi = (nom, libelles) => {
   const l = [...vus.values()].sort((a, b) => a.localeCompare(b, "fr"));
   return l.length > 1 ? l : [nom];
 };
-const DOMAINES = { ressources: "Ressources", competences: "Compétences" };
-// Trouve ou crée la matière « Activité — Domaine — Détail » rattachée à une matière de l'emploi du temps.
-const sousMatiere = async (classe_id, parent_id, domaine, detail) => {
-  const p = await one("select * from app.matieres where id=$1 and classe_id=$2", [parent_id, classe_id]);
-  if (!p) fail(404, "Matière introuvable dans cette classe.");
-  const dom = DOMAINES[domaine];
-  if (!dom) fail(400, "Choisissez Ressources ou Compétences.");
-  const nom = `${activiteDe(p.nom)} — ${dom} — ${String(detail || p.nom).trim().slice(0, 120)}`;
+// Catalogue des évaluations de l'école (même liste que src/lib/rubriques.js).
+const RUBRIQUES = [
+  { activite: "Mathématiques", ressources: ["Activités numériques", "Activités géométriques", "Activités de mesure", "Résolution de problèmes"], competences: ["Problème"] },
+  { activite: "Langue et communication", ressources: ["Compréhension du texte", "Vocabulaire", "Conjugaison", "Orthographe", "Lecture"], competences: ["Production d'écrits"] },
+  { activite: "Découverte du monde", ressources: ["Histoire", "Géographie", "IST"], choix: ["IST", "Histoire", "Géographie"] },
+  { activite: "EDD", ressources: ["Vivre ensemble", "Vivre dans son milieu"], choix: ["Vivre ensemble", "Vivre dans son milieu"] },
+  { activite: "Anglais" },
+  { activite: "Récitation / chant" },
+  { activite: "Informatique" },
+];
+// Trouve ou crée dans la classe la matière d'une rubrique : « Activité — Ressources — Détail », « Activité — Compétences [— Détail] » ou « Activité ».
+const matiereRubrique = async (classe_id, r) => {
+  const i = RUBRIQUES.findIndex((x) => x.activite === r?.activite);
+  if (i < 0) fail(400, "Matière inconnue.");
+  const cat = RUBRIQUES[i];
+  let nom = cat.activite, ordre = (i + 1) * 100;
+  if (cat.ressources) {
+    if (r.domaine === "ressources") {
+      const k = cat.ressources.indexOf(r.detail);
+      if (k < 0) fail(400, "Choisissez la ressource évaluée.");
+      nom += ` — Ressources — ${r.detail}`; ordre += k + 1;
+    } else if (r.domaine === "competences") {
+      nom += " — Compétences";
+      if (cat.competences) {
+        const k = cat.competences.indexOf(r.detail);
+        if (k < 0) fail(400, "Choisissez la compétence évaluée.");
+        nom += ` — ${r.detail}`; ordre += 50 + k + 1;
+      } else ordre += 50;
+    } else fail(400, "Choisissez Ressources ou Compétences.");
+  }
   const ex = await one("select id from app.matieres where classe_id=$1 and lower(nom)=lower($2)", [classe_id, nom]);
-  if (ex) return ex.id;
-  const r = await one(`insert into app.matieres (classe_id, nom, coefficient, bareme, ordre, enseignant_id) values ($1,$2,1,$3,$4,$5) returning id`,
-    [classe_id, nom, p.bareme || 10, p.ordre || 0, p.enseignant_id || null]);
-  return r.id;
+  if (ex) { await q("update app.matieres set ordre=$2 where id=$1", [ex.id, ordre]); return ex.id; }
+  const c = await one("select titulaire_id from app.classes where id=$1", [classe_id]);
+  const n = await one(`insert into app.matieres (classe_id, nom, coefficient, bareme, ordre, enseignant_id) values ($1,$2,1,10,$3,$4) returning id`,
+    [classe_id, nom, ordre, c?.titulaire_id || null]);
+  return n.id;
 };
 
 // ── Matières ──
@@ -2908,8 +2931,8 @@ route("GET", "/evaluations", async (ctx) => {
 route("POST", "/evaluations", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
   const d = pick(ctx.body, ["classe_id", "matiere_id", "trimestre", "type", "libelle", "date_eval", "bareme"]);
+  if (ctx.body.rubrique && d.classe_id) d.matiere_id = await matiereRubrique(d.classe_id, ctx.body.rubrique);
   requis(d, [["classe_id", "La classe"], ["matiere_id", "La matière"], ["trimestre", "Le trimestre"]]);
-  if (ctx.body.domaine) d.matiere_id = await sousMatiere(d.classe_id, d.matiere_id, ctx.body.domaine, ctx.body.detail);
   if (!d.bareme) d.bareme = (await one("select bareme from app.matieres where id=$1", [d.matiere_id])).bareme;
   d.created_by = ctx.user.id;
   const r = await one(...insertSql("app.evaluations", d));
@@ -2920,9 +2943,9 @@ route("PUT", "/evaluations/:id", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
   await verifierEvaluation(ctx, ctx.params.id);
   const d = pick(ctx.body, ["matiere_id", "trimestre", "type", "libelle", "date_eval", "bareme"]);
-  if (ctx.body.domaine && d.matiere_id) {
+  if (ctx.body.rubrique) {
     const ev = await one("select classe_id from app.evaluations where id=$1", [ctx.params.id]);
-    if (ev) d.matiere_id = await sousMatiere(ev.classe_id, d.matiere_id, ctx.body.domaine, ctx.body.detail);
+    if (ev) d.matiere_id = await matiereRubrique(ev.classe_id, ctx.body.rubrique);
   }
   return one(...updateSql("app.evaluations", ctx.params.id, d));
 });

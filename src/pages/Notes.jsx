@@ -5,6 +5,7 @@ import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, F
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { date, initiales, note, TRIMESTRES, trimestreCourant, today } from "../lib/format";
+import { RUBRIQUES, aDomaines } from "../lib/rubriques";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 
 function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
@@ -12,42 +13,50 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const qc = useQueryClient();
   const mats = useQuery({ queryKey: ["matieres", classe.id], queryFn: () => api.get(`/classes/${classe.id}/matieres`) });
   const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "devoir", libelle: "", date_eval: today(), bareme: "", trimestre });
-  const [dom, setDom] = useState({ domaine: "ressources", detail: "" });
+  const [rub, setRub] = useState({ activite: "", domaine: "ressources", detail: "", choix: "" });
+  const cat = RUBRIQUES.find((x) => x.activite === rub.activite);
+  const listeDetails = cat ? (rub.domaine === "ressources" ? cat.ressources : cat.competences) || [] : [];
+  const pret = cat && (!aDomaines(cat) || (listeDetails.length ? listeDetails.includes(rub.detail) : !!rub.choix));
+  const nomBulletin = !cat ? "" : !aDomaines(cat) ? cat.activite
+    : `${cat.activite} — ${rub.domaine === "ressources" ? "Ressources" : "Compétences"}${listeDetails.length ? ` — ${rub.detail || "…"}` : ""}`;
   const [error, setError] = useState(null);
   const save = async () => {
     setError(null);
     try {
       const d = { classe_id: classe.id, matiere_id: v.matiere_id, trimestre: v.trimestre, type: v.type, libelle: v.libelle, date_eval: v.date_eval, bareme: v.bareme || null };
-      if (parent?.domaines) Object.assign(d, { domaine: dom.domaine, detail: dom.detail || parent.details?.[0] || parent.nom });
+      if (cat) {
+        d.rubrique = { activite: cat.activite, domaine: rub.domaine, detail: rub.detail };
+        if (aDomaines(cat) && !listeDetails.length && rub.choix && !(v.libelle || "").startsWith(rub.choix)) d.libelle = v.libelle ? `${rub.choix} — ${v.libelle}` : rub.choix;
+      }
       const r = ev ? await api.put(`/evaluations/${ev.id}`, d) : await api.post("/evaluations", d);
       toast(ev ? "Évaluation modifiée" : "Évaluation créée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); onSaved(r);
     } catch (e) { setError(e); }
   };
   const m = mats.data?.find((x) => x.id == v.matiere_id);
-  // Matière de l'emploi du temps choisie : on précise le détail et Ressources / Compétences
-  const emploi = mats.data?.filter((x) => x.creneaux > 0) || [];
-  const parent = emploi.find((x) => x.id == v.matiere_id);
+
   return (
     <Modal title={ev ? "Modifier l'évaluation" : `Nouvelle évaluation — ${classe.nom}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Annuler</button>
-      <button className="btn primary" onClick={save} disabled={!v.matiere_id}>{ev ? "Enregistrer" : "Créer et saisir les notes"}</button>
+      <button className="btn primary" onClick={save} disabled={ev ? (!!cat && !pret) : !pret}>{ev ? "Enregistrer" : "Créer et saisir les notes"}</button>
     </>}>
       <div className="stack" style={{ gap: 14 }}>
         <ErrorBox error={error} />
-        {ev && m && !parent && <p className="small">Matière actuelle : <strong>{m.nom}</strong></p>}
-        <Field label={ev && m && !parent ? "Changer de matière" : "Matière"} required={!ev} hint="Matières de l'emploi du temps de la classe"><Select value={parent ? v.matiere_id : ""} onChange={(e) => { setV({ ...v, matiere_id: e.target.value || (ev ? ev.matiere_id : "") }); setDom({ ...dom, detail: "" }); }} autoFocus>
-          <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{(emploi.length ? emploi : mats.data || []).map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
+        {ev && m && <p className="small">Matière actuelle : <strong>{m.nom}</strong></p>}
+        <Field label={ev ? "Changer de matière" : "Matière"} required={!ev}><Select value={rub.activite} onChange={(e) => setRub({ activite: e.target.value, domaine: "ressources", detail: "", choix: "" })} autoFocus>
+          <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{RUBRIQUES.map((x) => <option key={x.activite}>{x.activite}</option>)}
         </Select></Field>
-        {parent?.domaines && <>
-          {parent.details?.length > 1 && <Field label="Détail (d'après l'emploi du temps)"><Select value={dom.detail || parent.details[0]} onChange={(e) => setDom({ ...dom, detail: e.target.value })}>
-            {parent.details.map((x) => <option key={x}>{x}</option>)}
-          </Select></Field>}
+        {cat && aDomaines(cat) && <>
           <Field label="Domaine"><div className="seg full">
-            <button type="button" className={dom.domaine === "ressources" ? "on" : ""} onClick={() => setDom({ ...dom, domaine: "ressources" })}>Ressources</button>
-            <button type="button" className={dom.domaine === "competences" ? "on" : ""} onClick={() => setDom({ ...dom, domaine: "competences" })}>Compétences</button>
+            <button type="button" className={rub.domaine === "ressources" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "ressources", detail: "", choix: "" })}>Ressources</button>
+            <button type="button" className={rub.domaine === "competences" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "competences", detail: "", choix: "" })}>Compétences</button>
           </div></Field>
-          <p className="xs muted">Sur le bulletin : <strong>{parent.activite} — {dom.domaine === "ressources" ? "Ressources" : "Compétences"} — {dom.detail || parent.details?.[0] || parent.nom}</strong></p>
+          {listeDetails.length > 0
+            ? <Field label={rub.domaine === "ressources" ? "Ressource évaluée" : "Compétence évaluée"} required><Select value={rub.detail} onChange={(e) => setRub({ ...rub, detail: e.target.value })}>
+                <option value="">Choisir…</option>{listeDetails.map((x) => <option key={x}>{x}</option>)}</Select></Field>
+            : <Field label="Matière évaluée" required hint="Une seule ligne Compétences sur le bulletin"><Select value={rub.choix} onChange={(e) => setRub({ ...rub, choix: e.target.value })}>
+                <option value="">Choisir…</option>{cat.choix.map((x) => <option key={x}>{x}</option>)}</Select></Field>}
         </>}
+        {cat && <p className="xs muted">Sur le bulletin : <strong>{nomBulletin}</strong></p>}
         <Field label="Type"><div className="seg full">
           <button type="button" className={v.type === "devoir" ? "on" : ""} onClick={() => setV({ ...v, type: "devoir" })}>Devoir</button>
           <button type="button" className={v.type === "composition" ? "on" : ""} onClick={() => setV({ ...v, type: "composition" })}>Composition</button>
@@ -55,7 +64,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
         <div className="grid g3">
           <Field label="Trimestre"><Select value={v.trimestre} onChange={(e) => setV({ ...v, trimestre: Number(e.target.value) })}>{Object.entries(TRIMESTRES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Date"><Input type="date" value={v.date_eval} onChange={(e) => setV({ ...v, date_eval: e.target.value })} /></Field>
-          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={(parent || m) ? String((parent || m).bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
+          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={!cat && m ? String(m.bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
         </div>
         <Field label="Intitulé" hint="Facultatif"><Input value={v.libelle || ""} onChange={(e) => setV({ ...v, libelle: e.target.value })} placeholder="Dictée n°2, problèmes…" /></Field>
         <p className="xs muted">Sur le bulletin, seule la composition compte (à défaut, la moyenne des devoirs). Moyenne = total des points ÷ total des « sur » × {classe.bareme || 10}.</p>
