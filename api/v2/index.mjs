@@ -429,11 +429,11 @@ route("GET", "/parents/enfant", async (ctx) => {
   ]);
   const sit = await situation(ins.id);
   const bulletins = [];
-  for (const tri of [1, 2, 3]) {
+  for (const tri of [1, 2, 3, 4]) {
     if (!notes.some((n) => n.trimestre === tri && n.note != null)) continue;
     const b = await calculerBulletins(ins.classe_id, tri);
     const r = b.eleves.find((x) => x.inscription_id === ins.id);
-    if (r) bulletins.push({ trimestre: tri, moyenne: r.moyenne, rang: r.rang, mention: r.mention, effectif: b.stats.effectif, moyenne_classe: b.stats.moyenne,
+    if (r) bulletins.push({ trimestre: tri, moyenne: r.moyenne, rang: r.rang, total: r.total, sur: r.sur, moyenne_generale: r.moyenne_generale, rang_general: r.rang_general, mention: r.mention, effectif: b.stats.effectif, moyenne_classe: b.stats.moyenne,
       bareme: b.classe.bareme, lignes: r.lignes, observation: r.observation, decision: r.decision, absences: r.absences, retards: r.retards });
   }
   return { eleve: e, etablissement: etab, inscription: ins, situation: sit, recus, notes, absences, emploi: edt, fournitures, bulletins };
@@ -2909,10 +2909,18 @@ route("PUT", "/evaluations/:id/notes", async (ctx) => {
 });
 
 // ── Bulletins ──
-const TRIMESTRES = { 1: [10, 11, 12], 2: [1, 2, 3], 3: [4, 5, 6] };
+// École Saint Jean Baptiste : 4 compositions par an. Chaque matière (domaine) est notée « sur » son barème ;
+// moyenne d'une composition = total des points ÷ total des SUR × barème de la classe (pas de coefficient).
+const COMPOSITIONS = { 1: [9, 10, 11], 2: [12, 1], 3: [2, 3], 4: [4, 5, 6, 7] };
+const NB_COMPOS = 4;
 const mention = (m, b) => {
   const x = (m / b) * 20;
   return x >= 16 ? "Excellent travail" : x >= 14 ? "Très bien" : x >= 12 ? "Bien" : x >= 10 ? "Assez bien" : x >= 8 ? "Passable, peut mieux faire" : "Insuffisant, doit redoubler d'efforts";
+};
+const classer = (liste, cle, rangCle) => {
+  const ok = liste.filter((r) => r[cle] != null).sort((a, b) => b[cle] - a[cle]);
+  ok.forEach((r, i) => { r[rangCle] = i > 0 && Math.abs(r[cle] - ok[i - 1][cle]) < 1e-9 ? ok[i - 1][rangCle] : i + 1; });
+  return ok;
 };
 route("GET", "/bulletins", async (ctx) => {
   exige(ctx, "pedagogie.lire");
@@ -2920,47 +2928,65 @@ route("GET", "/bulletins", async (ctx) => {
   return calculerBulletins(ctx.query.classe_id, Number(ctx.query.trimestre) || 1);
 });
 const calculerBulletins = async (classe_id, tri) => {
+  tri = Math.min(Math.max(Number(tri) || 1, 1), NB_COMPOS);
   const [[classe], matieres, eleves, notes, apps, abs] = await tx([
     [`select c.*, a.libelle as annee, a.debut, a.fin, t.prenom || ' ' || t.nom as titulaire from app.classes c join app.annees a on a.id=c.annee_id left join app.enseignants t on t.id=c.titulaire_id where c.id=$1`, [classe_id]],
     [`select m.*, e.prenom || ' ' || e.nom as enseignant from app.matieres m left join app.enseignants e on e.id=m.enseignant_id where m.classe_id=$1 order by m.ordre, m.nom`, [classe_id]],
     [`select i.id as inscription_id, e.id as eleve_id, e.matricule, e.nom, e.prenom, e.sexe, e.date_naissance, e.lieu_naissance,
         coalesce(e.mere_telephone, e.pere_telephone, e.tuteur_telephone) as telephone
       from app.inscriptions i join app.eleves e on e.id=i.eleve_id where i.classe_id=$1 and i.statut='active' order by e.nom, e.prenom`, [classe_id]],
-    [`select ev.matiere_id, ev.type, ev.bareme, n.inscription_id, n.note from app.notes n join app.evaluations ev on ev.id=n.evaluation_id
-      where ev.classe_id=$1 and ev.trimestre=$2 and n.note is not null`, [classe_id, tri]],
+    [`select ev.matiere_id, ev.type, ev.bareme, ev.trimestre, n.inscription_id, n.note from app.notes n join app.evaluations ev on ev.id=n.evaluation_id
+      where ev.classe_id=$1 and ev.trimestre<=$2 and n.note is not null`, [classe_id, tri]],
     [`select ap.* from app.appreciations ap join app.inscriptions i on i.id=ap.inscription_id where i.classe_id=$1 and ap.trimestre=$2`, [classe_id, tri]],
     [`select ab.inscription_id, count(*) filter (where ab.type='absence') as absences, count(*) filter (where ab.type='absence' and ab.justifiee) as justifiees, count(*) filter (where ab.type='retard') as retards
       from app.absences ab join app.inscriptions i on i.id=ab.inscription_id
-      where i.classe_id=$1 and extract(month from ab.date_absence) = any($2::int[]) group by 1`, [classe_id, `{${TRIMESTRES[tri].join(",")}}`]],
+      where i.classe_id=$1 and extract(month from ab.date_absence) = any($2::int[]) group by 1`, [classe_id, `{${COMPOSITIONS[tri].join(",")}}`]],
   ]);
   if (!classe) fail(404, "Classe introuvable.");
   const B = classe.bareme;
+  // Note d'un élève dans une matière pour une composition, ramenée au « sur » de la matière.
+  // Les compositions priment ; à défaut, la moyenne des devoirs.
+  const noteDe = (el, m, c) => {
+    const ns = notes.filter((n) => n.inscription_id === el.inscription_id && n.matiere_id === m.id && n.trimestre === c);
+    const compos = ns.filter((n) => n.type === "composition");
+    const liste = compos.length ? compos : ns;
+    if (!liste.length) return null;
+    return liste.reduce((t, n) => t + (Number(n.note) / n.bareme) * m.bareme, 0) / liste.length;
+  };
   const res = eleves.map((el) => {
-    let somme = 0, coefs = 0;
-    const lignes = matieres.map((m) => {
-      const ns = notes.filter((n) => n.inscription_id === el.inscription_id && n.matiere_id === m.id);
-      // Composition comptant double par rapport aux devoirs
-      let tot = 0, poids = 0;
-      ns.forEach((n) => { const w = n.type === "composition" ? 2 : 1; tot += (n.note / n.bareme) * m.bareme * w; poids += w; });
-      const moy = poids ? tot / poids : null;
-      if (moy != null) { somme += (moy / m.bareme) * B * Number(m.coefficient); coefs += Number(m.coefficient); }
-      return { matiere_id: m.id, matiere: m.nom, coefficient: Number(m.coefficient), bareme: m.bareme, moyenne: moy, enseignant: m.enseignant };
-    });
+    const compos = [];
+    for (let c = 1; c <= NB_COMPOS; c++) {
+      let total = 0, sur = 0;
+      const ns = matieres.map((m) => { const v = c <= tri ? noteDe(el, m, c) : null; if (v != null) { total += v; sur += m.bareme; } return v; });
+      compos.push({ composition: c, notes: ns, total: sur ? total : null, sur: sur || null, moyenne: sur ? (total / sur) * B : null });
+    }
+    const cur = compos[tri - 1];
+    const lignes = matieres.map((m, k) => ({ matiere_id: m.id, matiere: m.nom, bareme: m.bareme, coefficient: Number(m.coefficient),
+      moyenne: cur.notes[k], notes: compos.map((x) => x.notes[k]), enseignant: m.enseignant }));
+    const faites = compos.filter((x) => x.composition <= tri && x.moyenne != null);
     const ap = apps.find((a) => a.inscription_id === el.inscription_id);
     const ab = abs.find((a) => a.inscription_id === el.inscription_id);
-    return { ...el, lignes, moyenne: coefs ? somme / coefs : null, observation: ap?.observation || null, decision: ap?.decision || null,
+    return { ...el, lignes, compos: compos.map(({ notes, ...x }) => x), total: cur.total, sur: cur.sur, moyenne: cur.moyenne,
+      moyenne_generale: faites.length ? faites.reduce((t, x) => t + x.moyenne, 0) / faites.length : null,
+      observation: ap?.observation || null, decision: ap?.decision || null,
       absences: ab?.absences || 0, absences_justifiees: ab?.justifiees || 0, retards: ab?.retards || 0 };
   });
-  const classes = res.filter((r) => r.moyenne != null).sort((a, b) => b.moyenne - a.moyenne);
-  classes.forEach((r, i) => { r.rang = i > 0 && Math.abs(r.moyenne - classes[i - 1].moyenne) < 1e-9 ? classes[i - 1].rang : i + 1; r.mention = mention(r.moyenne, B); });
+  // Rang à chaque composition et sur la moyenne générale
+  for (let c = 1; c <= NB_COMPOS; c++) {
+    const tmp = res.map((r) => ({ r, m: r.compos[c - 1].moyenne }));
+    classer(tmp, "m", "rang").forEach((x) => { x.r.compos[c - 1].rang = x.rang; });
+  }
+  const classes = classer(res, "moyenne", "rang");
+  classes.forEach((r) => { r.mention = mention(r.moyenne, B); });
+  classer(res, "moyenne_generale", "rang_general");
   const moys = classes.map((r) => r.moyenne);
-  // moyennes de classe par matière
   const parMatiere = matieres.map((m, k) => { const v = res.map((r) => r.lignes[k].moyenne).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
   return {
-    classe, trimestre: tri, matieres, eleves: res,
+    classe, trimestre: tri, nb_compositions: NB_COMPOS, matieres, eleves: res,
     stats: { effectif: res.length, classes: classes.length, moyenne: moys.length ? moys.reduce((a, b) => a + b, 0) / moys.length : null,
       max: moys.length ? Math.max(...moys) : null, min: moys.length ? Math.min(...moys) : null,
-      admis: moys.filter((m) => m >= B / 2).length, par_matiere: parMatiere },
+      admis: moys.filter((m) => m >= B / 2).length, par_matiere: parMatiere,
+      sur_total: matieres.reduce((t, m) => t + m.bareme, 0) },
   };
 };
 route("PUT", "/appreciations", async (ctx) => {

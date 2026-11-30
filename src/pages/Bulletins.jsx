@@ -7,9 +7,20 @@ import { note, date, TRIMESTRES } from "../lib/format";
 import { Spinner, ErrorBox } from "../components/ui";
 import Partager from "../components/Partager";
 
+const rang = (r, sexe) => `${r}${r === 1 ? (sexe === "F" ? "re" : "er") : "e"}`;
+
 function Bulletin({ e, data, etab }) {
   const B = data.classe.bareme;
   const eff = data.stats.classes;
+  const COMPOS = Array.from({ length: data.nb_compositions || 4 }, (_, i) => i + 1);
+  // Regroupe les matières « Activité — Domaine » par activité
+  const groupes = [];
+  e.lignes.forEach((l) => {
+    const [act, dom] = l.matiere.split(/\s+[—–-]\s+/);
+    const last = groupes[groupes.length - 1];
+    if (dom && last && last.activite === act && last.domaine) last.lignes.push({ ...l, domaine: dom });
+    else groupes.push({ activite: act, domaine: !!dom, lignes: [{ ...l, domaine: dom }] });
+  });
   return (
     <article className="bulletin" data-dest={e.inscription_id}>
       <header className="b-head">
@@ -26,29 +37,26 @@ function Bulletin({ e, data, etab }) {
         <div><span>Né(e) le</span><strong>{e.date_naissance ? date(e.date_naissance) : "—"}{e.lieu_naissance ? ` à ${e.lieu_naissance}` : ""}</strong></div>
         <div><span>Classe</span><strong>{data.classe.nom} · {data.stats.effectif} élèves</strong></div>
       </div>
-      <table className="b-table">
-        <thead><tr><th>Matières</th><th>Coef.</th><th>Moyenne</th><th>Moy. × coef.</th><th>Moy. classe</th><th>Appréciation</th></tr></thead>
+      <table className="b-table b-compos">
+        <thead><tr><th>Activités</th><th>Domaines</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1re" : `${c}e`} compo</th>)}<th>Moy. gén.</th></tr></thead>
         <tbody>
-          {e.lignes.map((l, i) => {
-            const pond = l.moyenne != null ? (l.moyenne / l.bareme) * B * l.coefficient : null;
-            const x = l.moyenne != null ? (l.moyenne / l.bareme) * 20 : null;
-            const app = x == null ? "" : x >= 16 ? "Très bien" : x >= 14 ? "Bien" : x >= 12 ? "Assez bien" : x >= 10 ? "Passable" : "Insuffisant";
-            return (
-              <tr key={l.matiere_id}>
-                <td>{l.matiere}{l.enseignant ? <small>{l.enseignant}</small> : null}</td>
-                <td>{l.coefficient}</td>
-                <td><strong>{note(l.moyenne)}</strong><small>/{l.bareme}</small></td>
-                <td>{note(pond)}</td>
-                <td>{note(data.stats.par_matiere[i])}</td>
-                <td>{app}</td>
-              </tr>
-            );
-          })}
+          {groupes.map((g) => g.lignes.map((l, j) => (
+            <tr key={l.matiere_id}>
+              {j === 0 && <td rowSpan={g.lignes.length} className="b-act" colSpan={g.domaine ? 1 : 2}>{g.activite}</td>}
+              {g.domaine && <td className="b-dom">{l.domaine}</td>}
+              <td>{l.bareme}</td>
+              {COMPOS.map((c) => <td key={c}>{c <= data.trimestre ? note(l.notes[c - 1]) : ""}</td>)}
+              <td />
+            </tr>
+          )))}
+          <tr className="b-tot"><td colSpan={2}>Total</td><td>{e.sur ?? data.stats.sur_total}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.total) : ""}</td>)}<td /></tr>
+          <tr className="b-tot"><td colSpan={2}>Moyenne</td><td>{B}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.moyenne) : ""}</td>)}<td><strong>{note(e.moyenne_generale)}</strong></td></tr>
+          <tr className="b-tot"><td colSpan={2}>Rang</td><td>{eff}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre && c.rang ? rang(c.rang, e.sexe) : ""}</td>)}<td><strong>{e.rang_general ? rang(e.rang_general, e.sexe) : ""}</strong></td></tr>
         </tbody>
       </table>
       <div className="b-results">
-        <div className="b-big"><span>Moyenne générale</span><strong>{note(e.moyenne)}<small> / {B}</small></strong></div>
-        <div><span>Rang</span><strong>{e.rang ? `${e.rang}${e.rang === 1 ? (e.sexe === "F" ? "re" : "er") : "e"} / ${eff}` : "—"}</strong></div>
+        <div className="b-big"><span>Moyenne — {TRIMESTRES[data.trimestre]}</span><strong>{note(e.moyenne)}<small> / {B}</small></strong></div>
+        <div><span>Rang</span><strong>{e.rang ? `${rang(e.rang, e.sexe)} / ${eff}` : "—"}</strong></div>
         <div><span>Moyenne de la classe</span><strong>{note(data.stats.moyenne)}</strong></div>
         <div><span>Plus forte / plus faible</span><strong>{note(data.stats.max)} / {note(data.stats.min)}</strong></div>
         <div><span>Absences</span><strong>{e.absences}{e.absences_justifiees ? ` (${e.absences_justifiees} justifiée${e.absences_justifiees > 1 ? "s" : ""})` : ""}{e.retards ? ` · ${e.retards} retard${e.retards > 1 ? "s" : ""}` : ""}</strong></div>

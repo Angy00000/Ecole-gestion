@@ -90,6 +90,7 @@ export const telWa = (t) => {
 const MOIS_ABR = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
 export const moisAbr = (ym) => (ym ? MOIS_ABR[+String(ym).split("-")[1] - 1] : "");
 export const JOURS = { 1: "Lundi", 2: "Mardi", 3: "Mercredi", 4: "Jeudi", 5: "Vendredi", 6: "Samedi" };
-export const TRIMESTRES = { 1: "1er trimestre", 2: "2e trimestre", 3: "3e trimestre" };
+export const TRIMESTRES = { 1: "1re composition", 2: "2e composition", 3: "3e composition", 4: "4e composition" };
 export const note = (n, d = 2) => (n == null ? "—" : Number(n).toFixed(d).replace(".", ",").replace(/,00$/, ""));
-export const trimestreCourant = () => { const m = new Date().getMonth() + 1; return m >= 9 || m <= 0 ? 1 : m <= 3 ? 2 : 3; };
+// Compositions : 1re sept.–nov., 2e déc.–janv., 3e févr.–mars, 4e avril–août
+export const trimestreCourant = () => { const m = new Date().getMonth() + 1; return m >= 9 && m <= 11 ? 1 : m === 12 || m === 1 ? 2 : m <= 3 ? 3 : 4; };

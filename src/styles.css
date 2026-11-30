@@ -1605,3 +1605,9 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 .perso-autres { display: flex; flex-wrap: wrap; gap: 6px; }
 .perso-autres button { border: 1px dashed var(--line-2); background: var(--surface); border-radius: 999px; padding: 6px 12px; font-weight: 700; font-size: 12.5px; color: var(--ink-2); cursor: pointer; }
 .perso-autres button.on { border-style: solid; border-color: var(--teal); background: color-mix(in srgb, var(--teal) 12%, var(--surface)); color: var(--ink); }
+/* Bulletin par compositions (activités / domaines) */
+.b-compos td, .b-compos th { padding: 5px 6px; font-size: 11px; }
+.b-compos td.b-act { font-weight: 700; text-align: left; vertical-align: middle; border-right: 1px solid #dce5e7; }
+.b-compos td.b-dom { text-align: left; font-weight: 400; }
+.b-compos tr.b-tot td { background: #eef3f4; font-weight: 700; text-transform: uppercase; font-size: 10.5px; }
+.b-compos tr.b-tot td:first-child { text-align: left; }

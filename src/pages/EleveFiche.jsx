@@ -365,7 +365,7 @@ export default function EleveFiche() {
                 <button onClick={() => nav(`/documents?type=fiche&eleve=${e.id}`)}>Fiche d'inscription</button>
                 {courante && <button onClick={() => nav(`/documents?type=carte&eleve=${e.id}`)}>Carte scolaire</button>}
                 {courante && s.peut("finances.lire") && <button onClick={() => nav(`/factures/imprimer?mois=${new Date().toISOString().slice(0, 7)}&eleve=${e.id}`)}>Facture du mois</button>}
-                {courante && s.peut("pedagogie.lire") && <button onClick={() => nav(`/bulletins/imprimer?classe=${courante.classe_id}&trimestre=1&eleve=${e.id}`)}>Bulletin du 1er trimestre</button>}
+                {courante && s.peut("pedagogie.lire") && <button onClick={() => nav(`/bulletins/imprimer?classe=${courante.classe_id}&trimestre=1&eleve=${e.id}`)}>Bulletin de la 1re composition</button>}
               </div>
             </div>}
             {s.peut("eleves.ecrire") && courante && e.code_parent && <button className="btn" onClick={() => setAcces(true)}><KeyRound size={17} />Accès parent</button>}

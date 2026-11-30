@@ -21,7 +21,7 @@ async function preparer(s) {
   if (s.peut("finances.lire")) taches.push(() => api.get("/impayes", { annee_id: a }));
   classes.forEach((c) => {
     taches.push(() => api.get("/emploi", { classe_id: c.id }));
-    if (s.peut("pedagogie.lire")) [1, 2, 3].forEach((t) => { taches.push(() => api.get("/evaluations", { classe_id: c.id, trimestre: t })); taches.push(() => api.get("/bulletins", { classe_id: c.id, trimestre: t })); });
+    if (s.peut("pedagogie.lire")) [1, 2, 3, 4].forEach((t) => { taches.push(() => api.get("/evaluations", { classe_id: c.id, trimestre: t })); taches.push(() => api.get("/bulletins", { classe_id: c.id, trimestre: t })); });
     if (s.peut("pedagogie.lire")) taches.push(() => api.get("/appel", { classe_id: c.id, date: new Date().toISOString().slice(0, 10) }));
   });
   tous.rows.forEach((e) => {
