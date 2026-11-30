@@ -334,6 +334,40 @@ route("POST", "/auth/login", async ({ body }) => {
 
 route("GET", "/auth/me", async (ctx) => ({ user: ctx.user }));
 
+// ══ Pont avec la console Easy School (Angy Company) ═════════════════════════════════
+// La console voit le résumé de l'école et peut l'ouvrir en mode support. Chaque demande porte un jeton
+// signé avec le secret partagé PONT_CONSOLE_SECRET (variable d'environnement), valable 5 minutes au plus.
+const pontJeton = (t) => {
+  const cle = process.env.PONT_CONSOLE_SECRET || "";
+  if (cle.length < 32) return null;
+  const [p, s] = String(t || "").split(".");
+  if (!p || !s) return null;
+  const bon = hmac(p, cle);
+  if (s.length !== bon.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(bon))) return null;
+  try { const o = JSON.parse(Buffer.from(p, "base64url").toString()); return o.exp > Date.now() && o.exp < Date.now() + 5 * 60e3 ? o : null; } catch { return null; }
+};
+const adminPrincipal = () => one(`select ${USER_COLS} from app.utilisateurs where actif and role='admin' order by id limit 1`);
+route("GET", "/pont/resume", async (ctx) => {
+  const o = pontJeton(ctx.query.t);
+  if (!o || o.action !== "resume") fail(401, "Accès refusé.");
+  const admin = await adminPrincipal();
+  if (!admin) fail(404, "Aucun administrateur actif.");
+  await chargerRoles();
+  const tb = routes.find((x) => x.method === "GET" && x.pattern === "/dashboard");
+  const d = await tb.handler({ user: admin, query: {}, params: {}, body: {} });
+  const etab = await one("select nom, ville, telephones from app.etablissement where id=1");
+  const act = await one("select max(dernier_login) as derniere_connexion, count(*) filter (where actif) as comptes from app.utilisateurs");
+  return { etablissement: etab, effectif: d.effectif, finances: d.finances, documents: d.documents, ...act };
+}, { public: true });
+route("POST", "/pont/support", async (ctx) => {
+  const o = pontJeton(ctx.body?.t);
+  if (!o || o.action !== "support") fail(401, "Lien expiré : rouvrez l'école depuis la console.");
+  const admin = await adminPrincipal();
+  if (!admin) fail(404, "Aucun administrateur actif.");
+  await journal({ user: admin }, "mode support (console Angy Company)", "utilisateur", admin.id, { par: String(o.par || "console").slice(0, 80) });
+  return { user: admin, token: await makeToken(admin) };
+}, { public: true });
+
 // ══ Espace parents : matricule de l'élève + code parent (remis par l'école) ══════════
 const tokenParent = async (eleveId) => {
   const p = b64(JSON.stringify({ parent: eleveId, exp: Date.now() + 120 * 864e5 }));

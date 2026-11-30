@@ -20,6 +20,16 @@ document.documentElement.dataset.theme = localStorage.getItem("eg2_theme") || "l
 // Après une mise à jour du logiciel, une page restée ouverte cherche d'anciens fichiers (PDF, Excel…) qui n'existent plus :
 // on recharge la page une fois pour prendre la nouvelle version, puis l'action fonctionne.
 demarrerAjustement();
+
+// Mode support depuis la console Angy Company : lien …/#support=<jeton signé> → session administrateur.
+const supportJeton = (location.hash.match(/^#support=([^&]+)/) || [])[1];
+if (supportJeton) {
+  history.replaceState(null, "", location.pathname);
+  fetch("/api/v2/pont/support", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: decodeURIComponent(supportJeton) }) })
+    .then((r) => r.json().then((d) => (r.ok ? d : Promise.reject(new Error(d.error || "Accès refusé")))))
+    .then((d) => { localStorage.setItem("eg2_token", d.token); location.replace("/"); })
+    .catch((e) => alert(e.message));
+}
 window.addEventListener("vite:preloadError", (e) => {
   if (!navigator.onLine) return;
   const k = "eg2_rechargement_maj";
