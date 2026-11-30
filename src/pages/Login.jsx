@@ -50,6 +50,7 @@ export default function Login() {
               <LogIn size={18} />{busy ? "Connexion…" : "Se connecter"}
             </button>
             <p className="xs muted row" style={{ justifyContent: "center", gap: 6 }}><ShieldCheck size={14} />Connexion sécurisée · session de 12 heures</p>
+            <p className="xs muted" style={{ textAlign: "center", marginTop: 18 }}>Logiciel de gestion scolaire · un produit Angy Company</p>
           </form>
         </div>
       </section>

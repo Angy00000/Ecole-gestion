@@ -196,6 +196,7 @@ export default function EspaceParents() {
           <Vue d={d} />
         </>
       )}
+      <p className="xs muted" style={{ textAlign: "center", margin: "24px 0 8px" }}>Logiciel de gestion scolaire · un produit Angy Company</p>
     </div>
   );
 }

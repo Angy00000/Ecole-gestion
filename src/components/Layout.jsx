@@ -93,6 +93,7 @@ export default function Layout() {
           <button onClick={() => setMdp(true)} title="Changer mon mot de passe" aria-label="Changer mon mot de passe"><KeyRound size={17} /></button>
           <button onClick={s.logout} title="Se déconnecter" aria-label="Se déconnecter"><LogOut size={17} /></button>
         </div>
+        <p className="side-signature">Logiciel de gestion scolaire · un produit Angy Company</p>
       </aside>
 
       <div className="main">
