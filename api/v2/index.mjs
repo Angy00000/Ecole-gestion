@@ -566,6 +566,21 @@ route("GET", "/dashboard", async (ctx) => {
         (select string_agg(titre || ' (' || to_char(date_expiration, 'DD/MM/YYYY') || ')', ', ' order by date_expiration) from app.archives where date_expiration <= current_date + 60) as liste
         from app.archives`]]);
       documents = d;
+      // Conformité de l'école : numéros officiels saisis, documents essentiels classés, rien d'expiré
+      const [et] = await q("select ninea, autorisation, rccm, cotisations_auto, ipres_numero, css_numero from app.etablissement where id=1");
+      const manque = (d.manquants || "").split(",").filter(Boolean);
+      const items = [
+        { l: "NINEA saisi dans les paramètres", ok: !!et?.ninea },
+        { l: "N° d'autorisation d'ouverture saisi", ok: !!et?.autorisation },
+        { l: "RCCM saisi", ok: !!et?.rccm },
+        { l: "NINEA classé dans les archives", ok: !manque.includes("ninea") },
+        { l: "Autorisation d'ouverture classée", ok: !manque.includes("autorisation") },
+        { l: "RCCM classé", ok: !manque.includes("rccm") },
+        { l: "Statuts classés", ok: !manque.includes("statuts") },
+        { l: "Aucun document expiré", ok: !(Number(d.expires) > 0) },
+      ];
+      if (et?.cotisations_auto) items.push({ l: "N° employeur IPRES saisi", ok: !!et.ipres_numero }, { l: "N° employeur CSS saisi", ok: !!et.css_numero });
+      documents.conformite = { items, pct: Math.round((items.filter((x) => x.ok).length / items.length) * 100) };
     } catch { documents = null; }
   }
   return {

@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { UserPlus, Users, Wallet, CalendarDays, ArrowUpRight, TrendingUp, Utensils, Sparkles, School, ChevronRight, AlertTriangle, PenLine, CalendarCheck, Eye, EyeOff } from "lucide-react";
 import { TYPES_COURTS } from "../lib/format";
 import { api } from "../lib/api";
+import Conformite from "../components/Conformite";
 import { useSession } from "../lib/session";
 import { fcfa, date, initiales, nombre, CYCLES } from "../lib/format";
 import { Spinner, ErrorBox, Empty } from "../components/ui";
@@ -61,6 +62,7 @@ export default function Dashboard() {
   return (
     <div className="dash" style={{ marginTop: 14 }}>
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
+      {data.documents?.conformite && <Conformite c={data.documents.conformite} />}
       {data.documents && (Number(data.documents.expires) > 0 || Number(data.documents.bientot) > 0 || data.documents.manquants) && (
         <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
           <AlertTriangle size={18} />
