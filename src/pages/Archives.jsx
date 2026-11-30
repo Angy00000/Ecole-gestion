@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-query";
 import { Archive, FileText, Upload, Camera, Download, ExternalLink, Eye, Search, Pencil, Trash2, Plus, Paperclip, AlertTriangle, CalendarClock, X, ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "../lib/api";
+import Echeances from "../components/Echeances";
 import { date, today } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 
@@ -309,6 +310,7 @@ export default function Archives() {
       {edit && <ArchiveForm doc={edit.id ? edit : null} typeInitial={edit.type} onClose={() => setEdit(null)} />}
       {voir && <Visionneuse doc={voir} onClose={() => setVoir(null)} />}
       {del && <Confirm danger title="Supprimer ce document ?" confirmLabel="Supprimer" message={`${del.titre}${del.reference ? ` (n° ${del.reference})` : ""} et tous ses fichiers seront définitivement supprimés.`} onConfirm={supprimer} onClose={() => setDel(null)} />}
+      <Echeances />
     </>
   );
 }

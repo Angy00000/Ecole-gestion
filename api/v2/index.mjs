@@ -580,6 +580,9 @@ route("GET", "/dashboard", async (ctx) => {
         { l: "Aucun document expiré", ok: !(Number(d.expires) > 0) },
       ];
       if (et?.cotisations_auto) items.push({ l: "N° employeur IPRES saisi", ok: !!et.ipres_numero }, { l: "N° employeur CSS saisi", ok: !!et.css_numero });
+      try {
+        documents.echeances = await q("select id, libelle, date_echeance, (date_echeance - current_date) as jours from app.echeances where active and date_echeance <= current_date + prevenir order by date_echeance limit 8");
+      } catch { documents.echeances = []; }
       documents.conformite = { items, pct: Math.round((items.filter((x) => x.ok).length / items.length) * 100) };
     } catch { documents = null; }
   }
@@ -1456,6 +1459,43 @@ const ARCH_FICHIERS_JSON = `coalesce((select json_agg(json_build_object('id', f.
 
 // Archives officielles (NINEA, autorisation, RCCM, statuts…) : réservées à qui peut modifier l'établissement.
 const journalArch = (ctx, action, id, details) => journal(ctx, action, "archive", id, details);
+// ── Échéances administratives (rappels) ──
+const ECH_REP = { aucune: null, mensuelle: "1 month", trimestrielle: "3 months", annuelle: "1 year" };
+const echValide = (b) => {
+  const libelle = String(b.libelle || "").trim().slice(0, 200);
+  if (!libelle) fail(400, "Indiquez l'échéance.");
+  if (!/^\d{4}-\d{2}-\d{2}/.test(b.date_echeance || "")) fail(400, "Indiquez la date.");
+  const repetition = b.repetition in ECH_REP ? b.repetition : "aucune";
+  return [libelle, String(b.date_echeance).slice(0, 10), repetition, Math.min(90, Math.max(0, Number(b.prevenir) || 7)), b.note ? String(b.note).slice(0, 500) : null, b.active !== false];
+};
+route("GET", "/echeances", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  return { rows: await q("select *, (date_echeance - current_date) as jours from app.echeances order by active desc, date_echeance, id") };
+});
+route("POST", "/echeances", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  return one("insert into app.echeances (libelle, date_echeance, repetition, prevenir, note, active) values ($1,$2,$3,$4,$5,$6) returning *", echValide(ctx.body));
+});
+route("PUT", "/echeances/:id", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  const r = await one("update app.echeances set libelle=$1, date_echeance=$2, repetition=$3, prevenir=$4, note=$5, active=$6 where id=$7 returning *", [...echValide(ctx.body), ctx.params.id]);
+  if (!r) fail(404, "Échéance introuvable.");
+  return r;
+});
+route("POST", "/echeances/:id/fait", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  const e = await one("select * from app.echeances where id=$1", [ctx.params.id]);
+  if (!e) fail(404, "Échéance introuvable.");
+  const pas = ECH_REP[e.repetition];
+  if (pas) return one(`update app.echeances set fait_le=current_date, date_echeance=(date_echeance + interval '${pas}')::date where id=$1 returning *`, [e.id]);
+  return one("update app.echeances set fait_le=current_date, active=false where id=$1 returning *", [e.id]);
+});
+route("DELETE", "/echeances/:id", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  await q("delete from app.echeances where id=$1", [ctx.params.id]);
+  return { ok: true };
+});
+
 route("GET", "/archives", async (ctx) => {
   exige(ctx, "etablissement.ecrire");
   const query = ctx.query;

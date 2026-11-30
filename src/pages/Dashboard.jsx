@@ -63,6 +63,13 @@ export default function Dashboard() {
     <div className="dash" style={{ marginTop: 14 }}>
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
       {data.documents?.conformite && <Conformite c={data.documents.conformite} />}
+      {data.documents?.echeances?.length > 0 && (
+        <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
+          <AlertTriangle size={18} />
+          <span style={{ flex: 1 }}><strong>Échéances : </strong>{data.documents.echeances.map((e) => `${e.libelle} (${Number(e.jours) < 0 ? `en retard de ${-e.jours} j` : Number(e.jours) === 0 ? "aujourd'hui" : `dans ${e.jours} j`})`).join(" · ")}</span>
+          <Link className="btn sm" to="/archives">Voir</Link>
+        </div>
+      )}
       {data.documents && (Number(data.documents.expires) > 0 || Number(data.documents.bientot) > 0 || data.documents.manquants) && (
         <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
           <AlertTriangle size={18} />
