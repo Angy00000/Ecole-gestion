@@ -29,8 +29,8 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
     </>}>
       <div className="stack" style={{ gap: 14 }}>
         <ErrorBox error={error} />
-        <Field label="Matière" required><Select value={v.matiere_id} onChange={(e) => setV({ ...v, matiere_id: e.target.value })} autoFocus>
-          <option value="">Choisir…</option>{mats.data?.map((x) => <option key={x.id} value={x.id}>{x.nom} (sur {x.bareme})</option>)}
+        <Field label="Matière" required hint="Matières de l'emploi du temps de la classe"><Select value={v.matiere_id} onChange={(e) => setV({ ...v, matiere_id: e.target.value })} autoFocus>
+          <option value="">Choisir…</option>{mats.data?.filter((x) => x.creneaux > 0 || x.id == v.matiere_id || !mats.data.some((y) => y.creneaux > 0)).map((x) => <option key={x.id} value={x.id}>{x.nom} (sur {x.bareme})</option>)}
         </Select></Field>
         <Field label="Type"><div className="seg full">
           <button type="button" className={v.type === "devoir" ? "on" : ""} onClick={() => setV({ ...v, type: "devoir" })}>Devoir</button>

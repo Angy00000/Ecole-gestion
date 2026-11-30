@@ -2800,7 +2800,9 @@ route("POST", "/salaires/:id/annuler", async (ctx) => {
 route("GET", "/classes/:id/matieres", async (ctx) => {
   exige(ctx, "pedagogie.lire");
   await verifierClasse(ctx, ctx.params.id);
-  return q(`select m.*, e.prenom || ' ' || e.nom as enseignant from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
+  return q(`select m.*, e.prenom || ' ' || e.nom as enseignant,
+      (select count(*)::int from app.emploi_temps t where t.matiere_id=m.id) as creneaux
+    from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
     where m.classe_id=$1 order by m.ordre, m.nom`, [ctx.params.id]);
 });
 // Barème d'une matière : la note maximale (10, 20, ou le total de points d'un domaine, ex. 40, 60, 24…).
