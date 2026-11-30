@@ -18,7 +18,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
     setError(null);
     try {
       const d = { classe_id: classe.id, matiere_id: v.matiere_id, trimestre: v.trimestre, type: v.type, libelle: v.libelle, date_eval: v.date_eval, bareme: v.bareme || null };
-      if (parent) Object.assign(d, { domaine: dom.domaine, detail: dom.detail || parent.details?.[0] || parent.nom });
+      if (parent?.domaines) Object.assign(d, { domaine: dom.domaine, detail: dom.detail || parent.details?.[0] || parent.nom });
       const r = ev ? await api.put(`/evaluations/${ev.id}`, d) : await api.post("/evaluations", d);
       toast(ev ? "Évaluation modifiée" : "Évaluation créée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); onSaved(r);
     } catch (e) { setError(e); }
@@ -38,7 +38,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
         <Field label={ev && m && !parent ? "Changer de matière" : "Matière"} required={!ev} hint="Matières de l'emploi du temps de la classe"><Select value={parent ? v.matiere_id : ""} onChange={(e) => { setV({ ...v, matiere_id: e.target.value || (ev ? ev.matiere_id : "") }); setDom({ ...dom, detail: "" }); }} autoFocus>
           <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{(emploi.length ? emploi : mats.data || []).map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
         </Select></Field>
-        {parent && <>
+        {parent?.domaines && <>
           {parent.details?.length > 1 && <Field label="Détail (d'après l'emploi du temps)"><Select value={dom.detail || parent.details[0]} onChange={(e) => setDom({ ...dom, detail: e.target.value })}>
             {parent.details.map((x) => <option key={x}>{x}</option>)}
           </Select></Field>}

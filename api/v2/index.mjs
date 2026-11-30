@@ -2798,7 +2798,7 @@ route("POST", "/salaires/:id/annuler", async (ctx) => {
 
 // ── Structure des matières : Activité — Domaine (Ressources / Compétences) — Matière ──
 const ACTIVITES = {
-  "Langue et communication": ["Lecture", "Grammaire", "Conjugaison", "Orthographe", "Vocabulaire", "Production d'écrits", "Communication orale", "Écriture", "Poésie / récitation", "Anglais", "Arabe", "Langage", "Graphisme / Écriture"],
+  "Langue et communication": ["Lecture", "Grammaire", "Conjugaison", "Orthographe", "Vocabulaire", "Production d'écrits", "Communication orale", "Écriture", "Poésie / récitation", "Langage", "Graphisme / Écriture"],
   "Mathématiques": ["Mathématiques"],
   "Découverte du monde": ["Histoire", "Géographie", "Initiation scientifique et technologique"],
   "EDD": ["Vivre ensemble", "Vivre dans son milieu", "Éducation religieuse", "Éducation aux valeurs"],
@@ -2851,7 +2851,7 @@ route("GET", "/classes/:id/matieres", async (ctx) => {
       (select json_agg(distinct t.libelle) from app.emploi_temps t where t.matiere_id=m.id and t.libelle is not null)::text as libelles
     from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
     where m.classe_id=$1 order by m.ordre, m.nom`, [ctx.params.id]);
-  return rows.map(({ libelles, ...m }) => ({ ...m, activite: activiteDe(m.nom), details: detailsEmploi(m.nom, libelles) }));
+  return rows.map(({ libelles, ...m }) => { const a = activiteDe(m.nom); return { ...m, activite: a, domaines: a in ACTIVITES, details: detailsEmploi(m.nom, libelles) }; });
 });
 // Barème d'une matière : la note maximale (10, 20, ou le total de points d'un domaine, ex. 40, 60, 24…).
 const baremeMatiere = (d) => {
