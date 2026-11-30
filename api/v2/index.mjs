@@ -3033,16 +3033,34 @@ const calculerBulletins = async (classe_id, tri) => {
     if (!liste.length) return null;
     return liste.reduce((t, n) => t + (Number(n.note) / n.bareme) * m.bareme, 0) / liste.length;
   };
+  // Bulletin regroupé : une ligne par « Activité — Domaine » (ex. Mathématiques — Ressources sur 40) qui additionne
+  // les notes de ses ressources / compétences. Le « sur » de la ligne = somme des « sur » des éléments évalués dans la classe.
+  const groupes = [];
+  matieres.forEach((m) => {
+    const p = m.nom.split(/\s+—\s+/);
+    const cle = p.length >= 3 ? p.slice(0, 2).join(" — ") : m.nom;
+    let g = groupes.find((x) => x.nom === cle);
+    if (!g) { g = { id: m.id, nom: cle, mats: [], enseignant: m.enseignant }; groupes.push(g); }
+    g.mats.push(m);
+  });
+  const evalues = {};
+  for (let c = 1; c <= NB_COMPOS; c++) evalues[c] = new Set(notes.filter((n) => n.trimestre === c).map((n) => n.matiere_id));
+  const surGroupe = (g, c) => g.mats.filter((m) => evalues[c].has(m.id)).reduce((t, m) => t + m.bareme, 0) || null;
+  const noteGroupe = (el, g, c) => {
+    const vs = g.mats.filter((m) => evalues[c].has(m.id)).map((m) => noteDe(el, m, c));
+    return vs.some((v) => v != null) ? vs.reduce((t, v) => t + (v || 0), 0) : null;
+  };
+  const surCour = groupes.map((g) => surGroupe(g, tri) || Math.max(0, ...Array.from({ length: tri }, (_, i) => surGroupe(g, i + 1) || 0)) || g.mats.reduce((t, m) => t + m.bareme, 0));
   const res = eleves.map((el) => {
     const compos = [];
     for (let c = 1; c <= NB_COMPOS; c++) {
       let total = 0, sur = 0;
-      const ns = matieres.map((m) => { const v = c <= tri ? noteDe(el, m, c) : null; if (v != null) { total += v; sur += m.bareme; } return v; });
+      const ns = groupes.map((g) => { const v = c <= tri ? noteGroupe(el, g, c) : null; if (v != null) { total += v; sur += surGroupe(g, c); } return v; });
       compos.push({ composition: c, notes: ns, total: sur ? total : null, sur: sur || null, moyenne: sur ? (total / sur) * B : null });
     }
     const cur = compos[tri - 1];
-    const lignes = matieres.map((m, k) => ({ matiere_id: m.id, matiere: m.nom, bareme: m.bareme, coefficient: Number(m.coefficient),
-      moyenne: cur.notes[k], notes: compos.map((x) => x.notes[k]), enseignant: m.enseignant }));
+    const lignes = groupes.map((g, k) => ({ matiere_id: g.id, matiere: g.nom, bareme: surCour[k], coefficient: 1,
+      moyenne: cur.notes[k], notes: compos.map((x) => x.notes[k]), enseignant: g.enseignant }));
     const faites = compos.filter((x) => x.composition <= tri && x.moyenne != null);
     const ap = apps.find((a) => a.inscription_id === el.inscription_id);
     const ab = abs.find((a) => a.inscription_id === el.inscription_id);
@@ -3060,13 +3078,13 @@ const calculerBulletins = async (classe_id, tri) => {
   classes.forEach((r) => { r.mention = mention(r.moyenne, B); });
   classer(res, "moyenne_generale", "rang_general");
   const moys = classes.map((r) => r.moyenne);
-  const parMatiere = matieres.map((m, k) => { const v = res.map((r) => r.lignes[k].moyenne).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
+  const parMatiere = groupes.map((m, k) => { const v = res.map((r) => r.lignes[k].moyenne).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; });
   return {
-    classe, trimestre: tri, nb_compositions: NB_COMPOS, matieres, eleves: res,
+    classe, trimestre: tri, nb_compositions: NB_COMPOS, matieres: groupes.map((g, k) => ({ id: g.id, nom: g.nom, bareme: surCour[k], coefficient: 1 })), eleves: res,
     stats: { effectif: res.length, classes: classes.length, moyenne: moys.length ? moys.reduce((a, b) => a + b, 0) / moys.length : null,
       max: moys.length ? Math.max(...moys) : null, min: moys.length ? Math.min(...moys) : null,
       admis: moys.filter((m) => m >= B / 2).length, par_matiere: parMatiere,
-      sur_total: matieres.reduce((t, m) => t + m.bareme, 0) },
+      sur_total: surCour.reduce((t, x) => t + x, 0) },
   };
 };
 route("PUT", "/appreciations", async (ctx) => {

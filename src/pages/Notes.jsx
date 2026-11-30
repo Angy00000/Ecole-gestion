@@ -165,7 +165,7 @@ function Recap({ classe, trimestre }) {
         {!data.eleves.length ? <Empty title="Aucun élève" /> : (
           <div className="table-wrap">
             <table className="table recap-table">
-              <thead><tr><th>Rang</th><th>Élève</th>{data.matieres.map((m) => <th key={m.id} className="r" title={m.nom}>{(() => { const c = m.nom.split(/\s+[—–]\s+/).pop(); return c.length > 12 ? c.slice(0, 11) + "…" : c; })()}<div className="xs muted">sur {m.bareme}</div></th>)}<th className="r">Moyenne</th><th className="hide-m">Appréciation</th><th /></tr></thead>
+              <thead><tr><th>Rang</th><th>Élève</th>{data.matieres.map((m) => <th key={m.id} className="r" title={m.nom}>{(() => { const [a, d] = m.nom.split(/\s+[—–]\s+/); const c = a.length > 12 ? a.slice(0, 11) + "…" : a; return d ? `${c} (${d[0]})` : c; })()}<div className="xs muted">sur {m.bareme}</div></th>)}<th className="r">Moyenne</th><th className="hide-m">Appréciation</th><th /></tr></thead>
               <tbody>
                 {tri.map((e) => (
                   <tr key={e.inscription_id}>

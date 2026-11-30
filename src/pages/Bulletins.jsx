@@ -41,21 +41,20 @@ function Bulletin({ e, data, etab }) {
         <div><span>Classe</span><strong>{data.classe.nom} · {data.stats.effectif} élèves</strong></div>
       </div>
       <table className="b-table b-compos">
-        <thead><tr><th>Activités</th><th>Domaines</th><th>Matières</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1er" : `${c}e`} trim.</th>)}<th>Moy. gén.</th></tr></thead>
+        <thead><tr><th>Activités</th><th>Domaines</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1er" : `${c}e`} trim.</th>)}<th>Moy. gén.</th></tr></thead>
         <tbody>
           {groupes.map((g) => g.doms.map((d, di) => d.lignes.map((l, j) => (
             <tr key={l.matiere_id}>
-              {di === 0 && j === 0 && <td rowSpan={g.n} className="b-act" colSpan={g.simple ? 3 : 1}>{g.activite}</td>}
-              {!g.simple && j === 0 && <td rowSpan={d.lignes.length} className="b-dom" colSpan={l.sous ? 1 : 2}>{d.domaine}</td>}
-              {!g.simple && l.sous && <td className="b-dom">{l.sous}</td>}
+              {di === 0 && j === 0 && <td rowSpan={g.n} className="b-act" colSpan={g.simple ? 2 : 1}>{g.activite}</td>}
+              {!g.simple && j === 0 && <td rowSpan={d.lignes.length} className="b-dom">{d.domaine}</td>}
               <td>{l.bareme}</td>
               {COMPOS.map((c) => <td key={c}>{c <= data.trimestre ? note(l.notes[c - 1]) : ""}</td>)}
               <td />
             </tr>
           ))))}
-          <tr className="b-tot"><td colSpan={3}>Total</td><td>{e.sur ?? data.stats.sur_total}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.total) : ""}</td>)}<td /></tr>
-          <tr className="b-tot"><td colSpan={3}>Moyenne</td><td>{B}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.moyenne) : ""}</td>)}<td><strong>{note(e.moyenne_generale)}</strong></td></tr>
-          <tr className="b-tot"><td colSpan={3}>Rang</td><td>{eff}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre && c.rang ? rang(c.rang, e.sexe) : ""}</td>)}<td><strong>{e.rang_general ? rang(e.rang_general, e.sexe) : ""}</strong></td></tr>
+          <tr className="b-tot"><td colSpan={2}>Total</td><td>{e.sur ?? data.stats.sur_total}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.total) : ""}</td>)}<td /></tr>
+          <tr className="b-tot"><td colSpan={2}>Moyenne</td><td>{B}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.moyenne) : ""}</td>)}<td><strong>{note(e.moyenne_generale)}</strong></td></tr>
+          <tr className="b-tot"><td colSpan={2}>Rang</td><td>{eff}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre && c.rang ? rang(c.rang, e.sexe) : ""}</td>)}<td><strong>{e.rang_general ? rang(e.rang_general, e.sexe) : ""}</strong></td></tr>
         </tbody>
       </table>
       <div className="b-results">
