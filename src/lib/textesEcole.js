@@ -28,7 +28,7 @@ export const TEXTES = {
 - Objets dangereux (couteaux, ciseaux pointus non scolaires, allumettes…), argent en grande quantité et objets de valeur sont interdits. L'école décline toute responsabilité en cas de perte.
 ## Article 6 — Travail scolaire
 - L'élève doit faire ses devoirs, apprendre ses leçons et participer en classe.
-- Les cahiers sont signés par les parents chaque semaine. Les bulletins sont remis après chaque composition.
+- Les cahiers sont signés par les parents chaque semaine. Les bulletins sont remis à chaque trimestre.
 - La fraude ou la tricherie lors des devoirs et compositions est sanctionnée.
 ## Article 7 — Cantine et récréation
 - Pendant la récréation et à la cantine, l'élève respecte les consignes des surveillants, l'ordre et la propreté.

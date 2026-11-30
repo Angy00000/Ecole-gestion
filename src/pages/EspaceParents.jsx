@@ -79,7 +79,7 @@ function Notes({ d }) {
   const notes = d.notes.filter((n) => n.trimestre === tri && (n.note != null || n.absent));
   return (
     <>
-      <div className="seg" style={{ marginBottom: 12 }}>{[1, 2, 3, 4].map((t) => <button key={t} className={tri === t ? "on" : ""} onClick={() => setTri(t)}>{t === 1 ? "1re" : `${t}e`} compo</button>)}</div>
+      <div className="seg" style={{ marginBottom: 12 }}>{[1, 2, 3].map((t) => <button key={t} className={tri === t ? "on" : ""} onClick={() => setTri(t)}>{t === 1 ? "1er" : `${t}e`} trimestre</button>)}</div>
       {b ? (
         <div className="card par-bloc">
           <div className="par-moy"><div><span>Moyenne</span><strong>{b.moyenne != null ? b.moyenne.toFixed(2) : "—"}<small> / {b.bareme}</small></strong></div>
@@ -91,7 +91,7 @@ function Notes({ d }) {
             <tbody>{b.lignes.filter((l) => l.moyenne != null).map((l) => <tr key={l.matiere_id}><td>{l.matiere}</td><td className="r num">{l.moyenne.toFixed(2)} / {l.bareme}</td></tr>)}</tbody></table>
           {b.observation && <p className="par-obs"><strong>Appréciation du maître :</strong> {b.observation}</p>}
         </div>
-      ) : <p className="muted small" style={{ margin: "8px 0 14px" }}>Pas encore de moyenne pour cette composition.</p>}
+      ) : <p className="muted small" style={{ margin: "8px 0 14px" }}>Pas encore de moyenne pour ce trimestre.</p>}
       <div className="card par-bloc"><h3>Notes des devoirs et compositions</h3>
         {!notes.length ? <p className="muted small">Aucune note pour le moment.</p> : notes.map((n) => (
           <div key={n.id} className="par-ligne"><span className="grow">{n.matiere}<small>{n.libelle || (n.type === "composition" ? "Composition" : "Devoir")}{n.date ? ` · ${date(n.date)}` : ""}</small></span>

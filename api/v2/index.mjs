@@ -429,7 +429,7 @@ route("GET", "/parents/enfant", async (ctx) => {
   ]);
   const sit = await situation(ins.id);
   const bulletins = [];
-  for (const tri of [1, 2, 3, 4]) {
+  for (const tri of [1, 2, 3]) {
     if (!notes.some((n) => n.trimestre === tri && n.note != null)) continue;
     const b = await calculerBulletins(ins.classe_id, tri);
     const r = b.eleves.find((x) => x.inscription_id === ins.id);
@@ -2909,10 +2909,10 @@ route("PUT", "/evaluations/:id/notes", async (ctx) => {
 });
 
 // ── Bulletins ──
-// École Saint Jean Baptiste : 4 compositions par an. Chaque matière (domaine) est notée « sur » son barème ;
+// École Saint Jean Baptiste : 3 trimestres (une composition par trimestre), même calcul que le Centre. Chaque matière (domaine) est notée « sur » son barème ;
 // moyenne d'une composition = total des points ÷ total des SUR × barème de la classe (pas de coefficient).
-const COMPOSITIONS = { 1: [9, 10, 11], 2: [12, 1], 3: [2, 3], 4: [4, 5, 6, 7] };
-const NB_COMPOS = 4;
+const COMPOSITIONS = { 1: [10, 11, 12], 2: [1, 2, 3], 3: [4, 5, 6] };
+const NB_COMPOS = 3;
 const mention = (m, b) => {
   const x = (m / b) * 20;
   return x >= 16 ? "Excellent travail" : x >= 14 ? "Très bien" : x >= 12 ? "Bien" : x >= 10 ? "Assez bien" : x >= 8 ? "Passable, peut mieux faire" : "Insuffisant, doit redoubler d'efforts";

@@ -11,7 +11,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const toast = useToast();
   const qc = useQueryClient();
   const mats = useQuery({ queryKey: ["matieres", classe.id], queryFn: () => api.get(`/classes/${classe.id}/matieres`) });
-  const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "composition", libelle: "", date_eval: today(), bareme: "", trimestre });
+  const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "devoir", libelle: "", date_eval: today(), bareme: "", trimestre });
   const [error, setError] = useState(null);
   const save = async () => {
     setError(null);
@@ -37,7 +37,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
           <button type="button" className={v.type === "composition" ? "on" : ""} onClick={() => setV({ ...v, type: "composition" })}>Composition</button>
         </div></Field>
         <div className="grid g3">
-          <Field label="Composition"><Select value={v.trimestre} onChange={(e) => setV({ ...v, trimestre: Number(e.target.value) })}>{Object.entries(TRIMESTRES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          <Field label="Trimestre"><Select value={v.trimestre} onChange={(e) => setV({ ...v, trimestre: Number(e.target.value) })}>{Object.entries(TRIMESTRES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Date"><Input type="date" value={v.date_eval} onChange={(e) => setV({ ...v, date_eval: e.target.value })} /></Field>
           <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={m ? String(m.bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
         </div>
@@ -163,7 +163,7 @@ function Recap({ classe, trimestre }) {
           <div className="stack" style={{ gap: 14 }}>
             <p className="small muted">Moyenne {note(obs.moyenne)} / {B}{obs.rang ? `, rang ${obs.rang} sur ${data.stats.classes}` : ""}.</p>
             <Field label="Appréciation du maître"><Textarea value={obs.observation || ""} onChange={(e) => setObs({ ...obs, observation: e.target.value })} autoFocus /></Field>
-            {trimestre === 4 && <Field label="Décision de fin d'année"><Select value={obs.decision || ""} onChange={(e) => setObs({ ...obs, decision: e.target.value })}>
+            {trimestre === 3 && <Field label="Décision de fin d'année"><Select value={obs.decision || ""} onChange={(e) => setObs({ ...obs, decision: e.target.value })}>
               <option value="">—</option><option>Admis(e) en classe supérieure</option><option>Redouble</option><option>Admis(e) sous réserve</option>
             </Select></Field>}
           </div>
@@ -215,11 +215,11 @@ export default function Notes() {
           <div className="class-tabs" style={{ flex: 1, padding: 0 }}>
             {notables.map((c) => <button key={c.id} className={`class-tab ${c.id === classeId ? "on" : ""}`} onClick={() => set("classe", c.id)}>{c.nom} <span className="n">{c.effectif}</span></button>)}
           </div>
-          <div className="seg">{[1, 2, 3, 4].map((t) => <button key={t} className={t === trimestre ? "on" : ""} onClick={() => set("t", t)} title={TRIMESTRES[t]}>C{t}</button>)}</div>
+          <div className="seg">{[1, 2, 3].map((t) => <button key={t} className={t === trimestre ? "on" : ""} onClick={() => set("t", t)}>T{t}</button>)}</div>
         </div>
 
         {vue === "bulletins" && classe ? <Recap classe={classe} trimestre={trimestre} /> : evs.isLoading ? <Spinner /> : evs.error ? <ErrorBox error={evs.error} /> : !evs.data.length ? (
-          <div className="card"><Empty icon={ClipboardList} title={`Aucune évaluation pour la ${TRIMESTRES[trimestre]}`} action={peut && <button className="btn primary" onClick={() => setForm("new")}><Plus size={16} />Créer la première évaluation</button>}>
+          <div className="card"><Empty icon={ClipboardList} title={`Aucune évaluation au ${TRIMESTRES[trimestre]}`} action={peut && <button className="btn primary" onClick={() => setForm("new")}><Plus size={16} />Créer la première évaluation</button>}>
             Créez un devoir ou une composition, puis saisissez les notes des élèves.
           </Empty></div>
         ) : (

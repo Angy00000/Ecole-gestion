@@ -12,7 +12,7 @@ const rang = (r, sexe) => `${r}${r === 1 ? (sexe === "F" ? "re" : "er") : "e"}`;
 function Bulletin({ e, data, etab }) {
   const B = data.classe.bareme;
   const eff = data.stats.classes;
-  const COMPOS = Array.from({ length: data.nb_compositions || 4 }, (_, i) => i + 1);
+  const COMPOS = Array.from({ length: data.nb_compositions || 3 }, (_, i) => i + 1);
   // Regroupe les matières « Activité — Domaine » par activité
   const groupes = [];
   e.lignes.forEach((l) => {
@@ -38,7 +38,7 @@ function Bulletin({ e, data, etab }) {
         <div><span>Classe</span><strong>{data.classe.nom} · {data.stats.effectif} élèves</strong></div>
       </div>
       <table className="b-table b-compos">
-        <thead><tr><th>Activités</th><th>Domaines</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1re" : `${c}e`} compo</th>)}<th>Moy. gén.</th></tr></thead>
+        <thead><tr><th>Activités</th><th>Domaines</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1er" : `${c}e`} trim.</th>)}<th>Moy. gén.</th></tr></thead>
         <tbody>
           {groupes.map((g) => g.lignes.map((l, j) => (
             <tr key={l.matiere_id}>
