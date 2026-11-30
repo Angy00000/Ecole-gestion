@@ -13,14 +13,17 @@ function Bulletin({ e, data, etab }) {
   const B = data.classe.bareme;
   const eff = data.stats.classes;
   const COMPOS = Array.from({ length: data.nb_compositions || 3 }, (_, i) => i + 1);
-  // Regroupe les matières « Activité — Domaine » par activité
+  // Regroupe les matières « Activité — Domaine — Matière » : activité, puis domaine (Ressources / Compétences)
   const groupes = [];
   e.lignes.forEach((l) => {
-    const [act, dom] = l.matiere.split(/\s+[—–-]\s+/);
-    const last = groupes[groupes.length - 1];
-    if (dom && last && last.activite === act && last.domaine) last.lignes.push({ ...l, domaine: dom });
-    else groupes.push({ activite: act, domaine: !!dom, lignes: [{ ...l, domaine: dom }] });
+    const [act, dom, mat] = l.matiere.split(/\s+[—–]\s+/);
+    let g = groupes[groupes.length - 1];
+    if (!g || g.activite !== act || !dom) { g = { activite: act, simple: !dom, doms: [] }; groupes.push(g); }
+    let d = g.doms[g.doms.length - 1];
+    if (!d || d.domaine !== dom) { d = { domaine: dom, lignes: [] }; g.doms.push(d); }
+    d.lignes.push({ ...l, sous: mat || "" });
   });
+  groupes.forEach((g) => { g.n = g.doms.reduce((t, d) => t + d.lignes.length, 0); });
   return (
     <article className="bulletin" data-dest={e.inscription_id}>
       <header className="b-head">
@@ -38,20 +41,21 @@ function Bulletin({ e, data, etab }) {
         <div><span>Classe</span><strong>{data.classe.nom} · {data.stats.effectif} élèves</strong></div>
       </div>
       <table className="b-table b-compos">
-        <thead><tr><th>Activités</th><th>Domaines</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1er" : `${c}e`} trim.</th>)}<th>Moy. gén.</th></tr></thead>
+        <thead><tr><th>Activités</th><th>Domaines</th><th>Matières</th><th>Sur</th>{COMPOS.map((c) => <th key={c}>{c === 1 ? "1er" : `${c}e`} trim.</th>)}<th>Moy. gén.</th></tr></thead>
         <tbody>
-          {groupes.map((g) => g.lignes.map((l, j) => (
+          {groupes.map((g) => g.doms.map((d, di) => d.lignes.map((l, j) => (
             <tr key={l.matiere_id}>
-              {j === 0 && <td rowSpan={g.lignes.length} className="b-act" colSpan={g.domaine ? 1 : 2}>{g.activite}</td>}
-              {g.domaine && <td className="b-dom">{l.domaine}</td>}
+              {di === 0 && j === 0 && <td rowSpan={g.n} className="b-act" colSpan={g.simple ? 3 : 1}>{g.activite}</td>}
+              {!g.simple && j === 0 && <td rowSpan={d.lignes.length} className="b-dom" colSpan={l.sous ? 1 : 2}>{d.domaine}</td>}
+              {!g.simple && l.sous && <td className="b-dom">{l.sous}</td>}
               <td>{l.bareme}</td>
               {COMPOS.map((c) => <td key={c}>{c <= data.trimestre ? note(l.notes[c - 1]) : ""}</td>)}
               <td />
             </tr>
-          )))}
-          <tr className="b-tot"><td colSpan={2}>Total</td><td>{e.sur ?? data.stats.sur_total}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.total) : ""}</td>)}<td /></tr>
-          <tr className="b-tot"><td colSpan={2}>Moyenne</td><td>{B}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.moyenne) : ""}</td>)}<td><strong>{note(e.moyenne_generale)}</strong></td></tr>
-          <tr className="b-tot"><td colSpan={2}>Rang</td><td>{eff}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre && c.rang ? rang(c.rang, e.sexe) : ""}</td>)}<td><strong>{e.rang_general ? rang(e.rang_general, e.sexe) : ""}</strong></td></tr>
+          ))))}
+          <tr className="b-tot"><td colSpan={3}>Total</td><td>{e.sur ?? data.stats.sur_total}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.total) : ""}</td>)}<td /></tr>
+          <tr className="b-tot"><td colSpan={3}>Moyenne</td><td>{B}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre ? note(c.moyenne) : ""}</td>)}<td><strong>{note(e.moyenne_generale)}</strong></td></tr>
+          <tr className="b-tot"><td colSpan={3}>Rang</td><td>{eff}</td>{e.compos.map((c) => <td key={c.composition}>{c.composition <= data.trimestre && c.rang ? rang(c.rang, e.sexe) : ""}</td>)}<td><strong>{e.rang_general ? rang(e.rang_general, e.sexe) : ""}</strong></td></tr>
         </tbody>
       </table>
       <div className="b-results">

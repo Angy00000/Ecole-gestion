@@ -12,16 +12,21 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const qc = useQueryClient();
   const mats = useQuery({ queryKey: ["matieres", classe.id], queryFn: () => api.get(`/classes/${classe.id}/matieres`) });
   const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "devoir", libelle: "", date_eval: today(), bareme: "", trimestre });
+  const [dom, setDom] = useState({ domaine: "ressources", detail: "" });
   const [error, setError] = useState(null);
   const save = async () => {
     setError(null);
     try {
       const d = { classe_id: classe.id, matiere_id: v.matiere_id, trimestre: v.trimestre, type: v.type, libelle: v.libelle, date_eval: v.date_eval, bareme: v.bareme || null };
+      if (parent) Object.assign(d, { domaine: dom.domaine, detail: dom.detail || parent.details?.[0] || parent.nom });
       const r = ev ? await api.put(`/evaluations/${ev.id}`, d) : await api.post("/evaluations", d);
       toast(ev ? "Évaluation modifiée" : "Évaluation créée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); onSaved(r);
     } catch (e) { setError(e); }
   };
   const m = mats.data?.find((x) => x.id == v.matiere_id);
+  // Matière de l'emploi du temps choisie : on précise le détail et Ressources / Compétences
+  const emploi = mats.data?.filter((x) => x.creneaux > 0) || [];
+  const parent = emploi.find((x) => x.id == v.matiere_id);
   return (
     <Modal title={ev ? "Modifier l'évaluation" : `Nouvelle évaluation — ${classe.nom}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Annuler</button>
@@ -29,9 +34,20 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
     </>}>
       <div className="stack" style={{ gap: 14 }}>
         <ErrorBox error={error} />
-        <Field label="Matière" required hint="Matières de l'emploi du temps de la classe"><Select value={v.matiere_id} onChange={(e) => setV({ ...v, matiere_id: e.target.value })} autoFocus>
-          <option value="">Choisir…</option>{mats.data?.filter((x) => x.creneaux > 0 || x.id == v.matiere_id || !mats.data.some((y) => y.creneaux > 0)).map((x) => <option key={x.id} value={x.id}>{x.nom} (sur {x.bareme})</option>)}
+        {ev && m && !parent && <p className="small">Matière actuelle : <strong>{m.nom}</strong></p>}
+        <Field label={ev && m && !parent ? "Changer de matière" : "Matière"} required={!ev} hint="Matières de l'emploi du temps de la classe"><Select value={parent ? v.matiere_id : ""} onChange={(e) => { setV({ ...v, matiere_id: e.target.value || (ev ? ev.matiere_id : "") }); setDom({ ...dom, detail: "" }); }} autoFocus>
+          <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{(emploi.length ? emploi : mats.data || []).map((x) => <option key={x.id} value={x.id}>{x.nom}</option>)}
         </Select></Field>
+        {parent && <>
+          {parent.details?.length > 1 && <Field label="Détail (d'après l'emploi du temps)"><Select value={dom.detail || parent.details[0]} onChange={(e) => setDom({ ...dom, detail: e.target.value })}>
+            {parent.details.map((x) => <option key={x}>{x}</option>)}
+          </Select></Field>}
+          <Field label="Domaine"><div className="seg full">
+            <button type="button" className={dom.domaine === "ressources" ? "on" : ""} onClick={() => setDom({ ...dom, domaine: "ressources" })}>Ressources</button>
+            <button type="button" className={dom.domaine === "competences" ? "on" : ""} onClick={() => setDom({ ...dom, domaine: "competences" })}>Compétences</button>
+          </div></Field>
+          <p className="xs muted">Sur le bulletin : <strong>{parent.activite} — {dom.domaine === "ressources" ? "Ressources" : "Compétences"} — {dom.detail || parent.details?.[0] || parent.nom}</strong></p>
+        </>}
         <Field label="Type"><div className="seg full">
           <button type="button" className={v.type === "devoir" ? "on" : ""} onClick={() => setV({ ...v, type: "devoir" })}>Devoir</button>
           <button type="button" className={v.type === "composition" ? "on" : ""} onClick={() => setV({ ...v, type: "composition" })}>Composition</button>
@@ -39,7 +55,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
         <div className="grid g3">
           <Field label="Trimestre"><Select value={v.trimestre} onChange={(e) => setV({ ...v, trimestre: Number(e.target.value) })}>{Object.entries(TRIMESTRES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Date"><Input type="date" value={v.date_eval} onChange={(e) => setV({ ...v, date_eval: e.target.value })} /></Field>
-          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={m ? String(m.bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
+          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={(parent || m) ? String((parent || m).bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
         </div>
         <Field label="Intitulé" hint="Facultatif"><Input value={v.libelle || ""} onChange={(e) => setV({ ...v, libelle: e.target.value })} placeholder="Dictée n°2, problèmes…" /></Field>
         <p className="xs muted">Sur le bulletin, seule la composition compte (à défaut, la moyenne des devoirs). Moyenne = total des points ÷ total des « sur » × {classe.bareme || 10}.</p>
@@ -140,7 +156,7 @@ function Recap({ classe, trimestre }) {
         {!data.eleves.length ? <Empty title="Aucun élève" /> : (
           <div className="table-wrap">
             <table className="table recap-table">
-              <thead><tr><th>Rang</th><th>Élève</th>{data.matieres.map((m) => <th key={m.id} className="r" title={m.nom}>{m.nom.length > 12 ? m.nom.slice(0, 11) + "…" : m.nom}<div className="xs muted">sur {m.bareme}</div></th>)}<th className="r">Moyenne</th><th className="hide-m">Appréciation</th><th /></tr></thead>
+              <thead><tr><th>Rang</th><th>Élève</th>{data.matieres.map((m) => <th key={m.id} className="r" title={m.nom}>{(() => { const c = m.nom.split(/\s+[—–]\s+/).pop(); return c.length > 12 ? c.slice(0, 11) + "…" : c; })()}<div className="xs muted">sur {m.bareme}</div></th>)}<th className="r">Moyenne</th><th className="hide-m">Appréciation</th><th /></tr></thead>
               <tbody>
                 {tri.map((e) => (
                   <tr key={e.inscription_id}>

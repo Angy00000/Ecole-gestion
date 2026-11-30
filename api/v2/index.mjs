@@ -2796,14 +2796,60 @@ route("POST", "/salaires/:id/annuler", async (ctx) => {
 });
 
 
+// ── Structure des matières : Activité — Domaine (Ressources / Compétences) — Matière ──
+const ACTIVITES = {
+  "Langue et communication": ["Lecture", "Grammaire", "Conjugaison", "Orthographe", "Vocabulaire", "Production d'écrits", "Communication orale", "Écriture", "Poésie / récitation", "Anglais", "Arabe", "Langage", "Graphisme / Écriture"],
+  "Mathématiques": ["Mathématiques"],
+  "Découverte du monde": ["Histoire", "Géographie", "Initiation scientifique et technologique"],
+  "EDD": ["Vivre ensemble", "Vivre dans son milieu", "Éducation religieuse", "Éducation aux valeurs"],
+};
+const sansAccent = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const activiteDe = (nom) => {
+  for (const [a, l] of Object.entries(ACTIVITES)) if (l.some((x) => sansAccent(x) === sansAccent(nom))) return a;
+  return nom;
+};
+// Détails d'une matière d'après les libellés de l'emploi du temps (« Activités numériques – 45 min » → « Activités numériques »).
+const detailsEmploi = (nom, libelles) => {
+  const vus = new Map();
+  (libelles || []).forEach((l) => {
+    let x = String(l).replace(/\s*[–—-]\s*\d+\s*(min|h)\b.*$/i, "").trim();
+    x = x.replace(new RegExp(`^${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[–—-]\\s*`, "i"), "").trim();
+    x.split(/\s*\/\s*/).forEach((y) => {
+      y = y.replace(/^Lecture\s*[–—-]\s*/i, "Lecture – ").trim();
+      if (!y) return;
+      y = y.charAt(0).toUpperCase() + y.slice(1);
+      const k = sansAccent(y).replace(/s\b/g, "");
+      if (!vus.has(k)) vus.set(k, y);
+    });
+  });
+  const l = [...vus.values()].sort((a, b) => a.localeCompare(b, "fr"));
+  return l.length > 1 ? l : [nom];
+};
+const DOMAINES = { ressources: "Ressources", competences: "Compétences" };
+// Trouve ou crée la matière « Activité — Domaine — Détail » rattachée à une matière de l'emploi du temps.
+const sousMatiere = async (classe_id, parent_id, domaine, detail) => {
+  const p = await one("select * from app.matieres where id=$1 and classe_id=$2", [parent_id, classe_id]);
+  if (!p) fail(404, "Matière introuvable dans cette classe.");
+  const dom = DOMAINES[domaine];
+  if (!dom) fail(400, "Choisissez Ressources ou Compétences.");
+  const nom = `${activiteDe(p.nom)} — ${dom} — ${String(detail || p.nom).trim().slice(0, 120)}`;
+  const ex = await one("select id from app.matieres where classe_id=$1 and lower(nom)=lower($2)", [classe_id, nom]);
+  if (ex) return ex.id;
+  const r = await one(`insert into app.matieres (classe_id, nom, coefficient, bareme, ordre, enseignant_id) values ($1,$2,1,$3,$4,$5) returning id`,
+    [classe_id, nom, p.bareme || 10, p.ordre || 0, p.enseignant_id || null]);
+  return r.id;
+};
+
 // ── Matières ──
 route("GET", "/classes/:id/matieres", async (ctx) => {
   exige(ctx, "pedagogie.lire");
   await verifierClasse(ctx, ctx.params.id);
-  return q(`select m.*, e.prenom || ' ' || e.nom as enseignant,
-      (select count(*)::int from app.emploi_temps t where t.matiere_id=m.id) as creneaux
+  const rows = await q(`select m.*, e.prenom || ' ' || e.nom as enseignant,
+      (select count(*)::int from app.emploi_temps t where t.matiere_id=m.id) as creneaux,
+      (select array_agg(distinct t.libelle) from app.emploi_temps t where t.matiere_id=m.id and t.libelle is not null) as libelles
     from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
     where m.classe_id=$1 order by m.ordre, m.nom`, [ctx.params.id]);
+  return rows.map(({ libelles, ...m }) => ({ ...m, activite: activiteDe(m.nom), details: detailsEmploi(m.nom, libelles) }));
 });
 // Barème d'une matière : la note maximale (10, 20, ou le total de points d'un domaine, ex. 40, 60, 24…).
 const baremeMatiere = (d) => {
@@ -2861,6 +2907,7 @@ route("POST", "/evaluations", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
   const d = pick(ctx.body, ["classe_id", "matiere_id", "trimestre", "type", "libelle", "date_eval", "bareme"]);
   requis(d, [["classe_id", "La classe"], ["matiere_id", "La matière"], ["trimestre", "Le trimestre"]]);
+  if (ctx.body.domaine) d.matiere_id = await sousMatiere(d.classe_id, d.matiere_id, ctx.body.domaine, ctx.body.detail);
   if (!d.bareme) d.bareme = (await one("select bareme from app.matieres where id=$1", [d.matiere_id])).bareme;
   d.created_by = ctx.user.id;
   const r = await one(...insertSql("app.evaluations", d));
@@ -2870,7 +2917,12 @@ route("POST", "/evaluations", async (ctx) => {
 route("PUT", "/evaluations/:id", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
   await verifierEvaluation(ctx, ctx.params.id);
-  return one(...updateSql("app.evaluations", ctx.params.id, pick(ctx.body, ["matiere_id", "trimestre", "type", "libelle", "date_eval", "bareme"])));
+  const d = pick(ctx.body, ["matiere_id", "trimestre", "type", "libelle", "date_eval", "bareme"]);
+  if (ctx.body.domaine && d.matiere_id) {
+    const ev = await one("select classe_id from app.evaluations where id=$1", [ctx.params.id]);
+    if (ev) d.matiere_id = await sousMatiere(ev.classe_id, d.matiere_id, ctx.body.domaine, ctx.body.detail);
+  }
+  return one(...updateSql("app.evaluations", ctx.params.id, d));
 });
 route("DELETE", "/evaluations/:id", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
@@ -2933,7 +2985,8 @@ const calculerBulletins = async (classe_id, tri) => {
   tri = Math.min(Math.max(Number(tri) || 1, 1), NB_COMPOS);
   const [[classe], matieres, eleves, notes, apps, abs] = await tx([
     [`select c.*, a.libelle as annee, a.debut, a.fin, t.prenom || ' ' || t.nom as titulaire from app.classes c join app.annees a on a.id=c.annee_id left join app.enseignants t on t.id=c.titulaire_id where c.id=$1`, [classe_id]],
-    [`select m.*, e.prenom || ' ' || e.nom as enseignant from app.matieres m left join app.enseignants e on e.id=m.enseignant_id where m.classe_id=$1 order by m.ordre, m.nom`, [classe_id]],
+    [`select m.*, e.prenom || ' ' || e.nom as enseignant from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
+      where m.classe_id=$1 and exists (select 1 from app.evaluations ev where ev.matiere_id=m.id) order by m.ordre, m.nom`, [classe_id]],
     [`select i.id as inscription_id, e.id as eleve_id, e.matricule, e.nom, e.prenom, e.sexe, e.date_naissance, e.lieu_naissance,
         coalesce(e.mere_telephone, e.pere_telephone, e.tuteur_telephone) as telephone
       from app.inscriptions i join app.eleves e on e.id=i.eleve_id where i.classe_id=$1 and i.statut='active' order by e.nom, e.prenom`, [classe_id]],
