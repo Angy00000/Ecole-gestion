@@ -1,19 +1,16 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, Plus, Check, Pencil, Trash2, MessageCircle } from "lucide-react";
+import { CalendarClock, Plus, Check, Pencil, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { date, today } from "../lib/format";
-import { useSession } from "../lib/session";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, useToast } from "./ui";
 
 // Échéances administratives de l'école (déclarations, renouvellement du bail, de l'assurance, de l'autorisation…).
 // L'école saisit ses propres dates ; le tableau de bord prévient avant ; « Fait » passe à la prochaine date si elle se répète.
 export const RECUR = { aucune: "Une seule fois", mensuelle: "Chaque mois", trimestrielle: "Chaque trimestre", annuelle: "Chaque année" };
 export const quand = (j) => (j < 0 ? `en retard de ${-j} j` : j === 0 ? "aujourd'hui" : `dans ${j} j`);
-const wa = (texte) => `https://wa.me/?text=${encodeURIComponent(texte)}`;
 
 export default function Echeances() {
-  const s = useSession();
   const toast = useToast();
   const qc = useQueryClient();
   const { data, isLoading, error } = useQuery({ queryKey: ["echeances"], queryFn: () => api.get("/echeances") });
@@ -28,7 +25,6 @@ export default function Echeances() {
     try { await api.del(`/echeances/${del.id}`); toast("Échéance supprimée"); recharger(); } catch (e) { toast(e.message, "error"); }
     setDel(null);
   };
-  const nomEcole = s.etablissement?.nom || "l'école";
   return (
     <div className="card" style={{ marginTop: 22 }}>
       <div className="card-head" style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -47,7 +43,6 @@ export default function Echeances() {
                 </div>
                 {r.active && <span className="badge" style={{ background: r.jours < 0 ? "#fdeae8" : r.jours <= r.prevenir ? "#fff4e0" : "rgba(0,0,0,.06)", color: r.jours < 0 ? "#b42318" : r.jours <= r.prevenir ? "#9a5b00" : "inherit" }}>{quand(Number(r.jours))}</span>}
                 {r.active && <button className="btn sm primary" onClick={() => fait(r)}><Check size={14} />Fait</button>}
-                <a className="btn sm" target="_blank" rel="noreferrer" href={wa(`Rappel ${nomEcole} : ${r.libelle} — à faire avant le ${date(r.date_echeance)}.`)} title="Envoyer sur WhatsApp"><MessageCircle size={14} /></a>
                 <button className="btn sm" onClick={() => setEdit(r)} title="Modifier"><Pencil size={14} /></button>
                 <button className="btn sm" onClick={() => setDel(r)} title="Supprimer"><Trash2 size={14} /></button>
               </div>
