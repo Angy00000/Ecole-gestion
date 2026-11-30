@@ -286,7 +286,7 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj && k in ob
 const COLS_ELEVE = ["nom","prenom","sexe","date_naissance","lieu_naissance","adresse","pere_nom","pere_prenom","pere_profession","pere_telephone","mere_nom","mere_prenom","mere_profession","mere_telephone","tuteur_nom","tuteur_telephone","observations","statut","prescolaire"];
 const COLS_CLASSE = ["nom","cycle","ordre","capacite","titulaire_id","bareme","frais_inscription","uniforme","tenue_sport","cours_soir","mensualite","mensualite_jan_fev","mensualite_cantine","mensualite_cantine_jan_fev","frais_cantine"];
 const COLS_INSC = ["classe_id","cantine","cours_soir","uniforme","tenue_sport","reduction_inscription","statut","mensualite_speciale","gratuit","inscription_offerte","date_inscription","type","cantine_debut","cantine_fin","cours_soir_debut","cours_soir_fin"];
-const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","rccm","forme_juridique","ipres_numero","css_numero","taux_at"];
+const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","rccm","forme_juridique","ipres_numero","css_numero","taux_at","cotisations_auto"];
 const insertSql = (table, data) => {
   const k = Object.keys(data);
   return [`insert into ${table} (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning *`, k.map((c) => data[c])];
@@ -2617,11 +2617,13 @@ route("DELETE", "/personnel/absences/:id", async (ctx) => {
 const moisValide = (m) => { if (!/^\d{4}-\d{2}$/.test(m || "")) fail(400, "Choisissez le mois."); return `${m}-01`; };
 // Cotisations sociales (Sénégal) des salaires non payés : IPRES régime général 5,6 % salarié / 8,4 % employeur jusqu'à 432 000 F,
 // régime cadres 2,4 % / 3,6 % de 432 000 à 1 296 000 F, CSS employeur 7 % + accidents du travail (taux de l'école) jusqu'à 63 000 F.
+// C'est un choix de l'école (Paramètres, désactivé par défaut) : option désactivée, rien n'est calculé ni retenu.
 // Seulement pour le personnel coché « déclaré à l'IPRES / CSS ». La part salarié est retenue sur le net.
+const COTIS_ON = "e.declare_ipres and coalesce((select cotisations_auto from app.etablissement where id=1), false)";
 const SQL_COTIS = (where) => `update app.salaires s set
-    cotisation = case when e.declare_ipres then round(least(s.montant + s.primes, 432000) * 0.056
+    cotisation = case when ${COTIS_ON} then round(least(s.montant + s.primes, 432000) * 0.056
       + case when e.cadre then greatest(0, least(s.montant + s.primes, 1296000) - 432000) * 0.024 else 0 end)::int else 0 end,
-    charges = case when e.declare_ipres then round(least(s.montant + s.primes, 432000) * 0.084
+    charges = case when ${COTIS_ON} then round(least(s.montant + s.primes, 432000) * 0.084
       + case when e.cadre then greatest(0, least(s.montant + s.primes, 1296000) - 432000) * 0.036 else 0 end
       + least(s.montant + s.primes, 63000) * (7 + coalesce((select taux_at from app.etablissement where id=1), 1)) / 100)::int else 0 end
   from app.enseignants e where e.id = s.personnel_id and s.paye_le is null and ${where}`;

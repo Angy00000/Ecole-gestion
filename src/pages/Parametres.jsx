@@ -45,9 +45,12 @@ function Etablissement() {
             <option value="">—</option>
             {["Entreprise individuelle", "SUARL", "SARL", "SA", "SAS", "GIE", "Association", "Établissement confessionnel", "Établissement public"].map((x) => <option key={x} value={x}>{x}</option>)}
           </Select></Field>
-          {F({ k: "ipres_numero", label: "N° employeur IPRES" })}
-          {F({ k: "css_numero", label: "N° employeur CSS" })}
-          <Field label="Taux accidents du travail CSS (%)" hint="1 % en général pour une école : vérifiez sur votre avis de la CSS."><Input type="number" step="0.5" value={v.taux_at ?? 1} onChange={set("taux_at")} disabled={!peut} /></Field>
+          <Field label="Cotisations IPRES / CSS" hint="C'est un choix : désactivé, rien n'est calculé ni retenu sur les salaires.">
+            <label className="row" style={{ gap: 8, alignItems: "center" }}><input type="checkbox" checked={!!v.cotisations_auto} disabled={!peut} onChange={(e) => setV({ ...v, cotisations_auto: e.target.checked })} />Calculer automatiquement les cotisations sur les salaires</label>
+          </Field>
+          {v.cotisations_auto && F({ k: "ipres_numero", label: "N° employeur IPRES" })}
+          {v.cotisations_auto && F({ k: "css_numero", label: "N° employeur CSS" })}
+          {v.cotisations_auto && <Field label="Taux accidents du travail CSS (%)" hint="1 % en général pour une école : vérifiez sur votre avis de la CSS."><Input type="number" step="0.5" value={v.taux_at ?? 1} onChange={set("taux_at")} disabled={!peut} /></Field>}
           {F({ k: "bp", label: "Boîte postale" })}
         </div>
       </div>
