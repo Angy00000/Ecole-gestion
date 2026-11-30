@@ -2811,7 +2811,9 @@ const activiteDe = (nom) => {
 // Détails d'une matière d'après les libellés de l'emploi du temps (« Activités numériques – 45 min » → « Activités numériques »).
 const detailsEmploi = (nom, libelles) => {
   const vus = new Map();
-  (libelles || []).forEach((l) => {
+  let liste = libelles;
+  if (typeof liste === "string") { try { liste = JSON.parse(liste); } catch { liste = []; } }
+  (Array.isArray(liste) ? liste : []).forEach((l) => {
     let x = String(l).replace(/\s*[–—-]\s*\d+\s*(min|h)\b.*$/i, "").trim();
     x = x.replace(new RegExp(`^${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*[–—-]\\s*`, "i"), "").trim();
     x.split(/\s*\/\s*/).forEach((y) => {
@@ -2846,7 +2848,7 @@ route("GET", "/classes/:id/matieres", async (ctx) => {
   await verifierClasse(ctx, ctx.params.id);
   const rows = await q(`select m.*, e.prenom || ' ' || e.nom as enseignant,
       (select count(*)::int from app.emploi_temps t where t.matiere_id=m.id) as creneaux,
-      (select array_agg(distinct t.libelle) from app.emploi_temps t where t.matiere_id=m.id and t.libelle is not null) as libelles
+      (select json_agg(distinct t.libelle) from app.emploi_temps t where t.matiere_id=m.id and t.libelle is not null)::text as libelles
     from app.matieres m left join app.enseignants e on e.id=m.enseignant_id
     where m.classe_id=$1 order by m.ordre, m.nom`, [ctx.params.id]);
   return rows.map(({ libelles, ...m }) => ({ ...m, activite: activiteDe(m.nom), details: detailsEmploi(m.nom, libelles) }));
