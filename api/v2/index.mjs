@@ -357,7 +357,9 @@ route("GET", "/pont/resume", async (ctx) => {
   const d = await tb.handler({ user: admin, query: {}, params: {}, body: {} });
   const etab = await one("select nom, ville, telephones from app.etablissement where id=1");
   const act = await one("select max(dernier_login) as derniere_connexion, count(*) filter (where actif) as comptes from app.utilisateurs");
-  return { etablissement: etab, effectif: d.effectif, finances: d.finances, documents: d.documents, ...act };
+  // Chiffres seulement : pas la liste des derniers paiements (noms des élèves) ni l'historique détaillé
+  const f = d.finances ? { jour: d.finances.jour, mois: d.finances.mois, annee: d.finances.annee, depenses_mois: d.finances.depenses_mois, impayes: d.finances.impayes } : null;
+  return { etablissement: { nom: etab?.nom, ville: etab?.ville }, effectif: { total: d.effectif?.total }, finances: f, documents: d.documents, ...act };
 }, { public: true });
 route("POST", "/pont/support", async (ctx) => {
   const o = pontJeton(ctx.body?.t);
