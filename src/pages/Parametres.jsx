@@ -40,6 +40,14 @@ function Etablissement() {
           {F({ k: "site_web", label: "Site web" })}
           {F({ k: "autorisation", label: "Autorisation" })}
           {F({ k: "ninea", label: "NINEA" })}
+          {F({ k: "rccm", label: "RCCM" })}
+          <Field label="Forme juridique"><Select value={v.forme_juridique || ""} onChange={set("forme_juridique")} disabled={!peut}>
+            <option value="">—</option>
+            {["Entreprise individuelle", "SUARL", "SARL", "SA", "SAS", "GIE", "Association", "Établissement confessionnel", "Établissement public"].map((x) => <option key={x} value={x}>{x}</option>)}
+          </Select></Field>
+          {F({ k: "ipres_numero", label: "N° employeur IPRES" })}
+          {F({ k: "css_numero", label: "N° employeur CSS" })}
+          <Field label="Taux accidents du travail CSS (%)" hint="1 % en général pour une école : vérifiez sur votre avis de la CSS."><Input type="number" step="0.5" value={v.taux_at ?? 1} onChange={set("taux_at")} disabled={!peut} /></Field>
           {F({ k: "bp", label: "Boîte postale" })}
         </div>
       </div>

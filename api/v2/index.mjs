@@ -286,7 +286,7 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj && k in ob
 const COLS_ELEVE = ["nom","prenom","sexe","date_naissance","lieu_naissance","adresse","pere_nom","pere_prenom","pere_profession","pere_telephone","mere_nom","mere_prenom","mere_profession","mere_telephone","tuteur_nom","tuteur_telephone","observations","statut","prescolaire"];
 const COLS_CLASSE = ["nom","cycle","ordre","capacite","titulaire_id","bareme","frais_inscription","uniforme","tenue_sport","cours_soir","mensualite","mensualite_jan_fev","mensualite_cantine","mensualite_cantine_jan_fev","frais_cantine"];
 const COLS_INSC = ["classe_id","cantine","cours_soir","uniforme","tenue_sport","reduction_inscription","statut","mensualite_speciale","gratuit","inscription_offerte","date_inscription","type","cantine_debut","cantine_fin","cours_soir_debut","cours_soir_fin"];
-const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes"];
+const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","rccm","forme_juridique","ipres_numero","css_numero","taux_at"];
 const insertSql = (table, data) => {
   const k = Object.keys(data);
   return [`insert into ${table} (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning *`, k.map((c) => data[c])];
@@ -430,6 +430,7 @@ route("GET", "/bootstrap", async (ctx) => {
 route("PUT", "/etablissement", async (ctx) => {
   exige(ctx, "etablissement.ecrire");
   const d = pick(ctx.body, COLS_ETAB);
+  if ("taux_at" in d) d.taux_at = Math.min(10, Math.max(0, Number(d.taux_at) || 1));
   if ("nom" in d) requis(d, [["nom", "Le nom de l'école"]]);
   const r = await one(...updateSql("app.etablissement", 1, d, ", updated_at=now()"));
   await journal(ctx, "modification", "etablissement", 1);
@@ -554,8 +555,21 @@ route("GET", "/dashboard", async (ctx) => {
     const r = await one(`select coalesce(sum(reste),0) as total, count(*) filter (where reste > 0) as eleves from (${SQL_IMPAYES}) x`, [annee, d.toISOString().slice(0, 10)]);
     impayes = r;
   }
+  // Documents officiels (Paramètres → Archives) : expirés, expirent dans 60 jours, essentiels manquants
+  let documents = null;
+  if (peut(ctx.user, "etablissement.ecrire")) {
+    try {
+      const [[d]] = await tx([[`select
+        count(*) filter (where date_expiration < current_date) as expires,
+        count(*) filter (where date_expiration >= current_date and date_expiration <= current_date + 60) as bientot,
+        (select string_agg(x, ',') from unnest(array['ninea','autorisation','rccm','statuts']) x where not exists (select 1 from app.archives a2 where a2.type = x)) as manquants,
+        (select string_agg(titre || ' (' || to_char(date_expiration, 'DD/MM/YYYY') || ')', ', ' order by date_expiration) from app.archives where date_expiration <= current_date + 60) as liste
+        from app.archives`]]);
+      documents = d;
+    } catch { documents = null; }
+  }
   return {
-    effectif: eff, classes, recentes,
+    effectif: eff, classes, recentes, documents,
     finances: voitFinances ? { ...fin, paiements, evolution, impayes } : null,
   };
 });
@@ -2477,7 +2491,7 @@ route("GET", "/rapport", async (ctx) => {
 });
 
 // ═══ PÉDAGOGIE ═════════════════════════════════════════════════════════════
-const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services"];
+const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero"];
 // Services en plus du service principal (ex. surveillant qui fait aussi partie de l'administration), stockés « a,b ».
 const nettoyerServices = (d) => {
   if (!("autres_services" in d)) return;
@@ -2601,11 +2615,22 @@ route("DELETE", "/personnel/absences/:id", async (ctx) => {
 
 // Salaires du mois : une ligne par membre du personnel en poste (préparée à partir du salaire de la fiche).
 const moisValide = (m) => { if (!/^\d{4}-\d{2}$/.test(m || "")) fail(400, "Choisissez le mois."); return `${m}-01`; };
+// Cotisations sociales (Sénégal) des salaires non payés : IPRES régime général 5,6 % salarié / 8,4 % employeur jusqu'à 432 000 F,
+// régime cadres 2,4 % / 3,6 % de 432 000 à 1 296 000 F, CSS employeur 7 % + accidents du travail (taux de l'école) jusqu'à 63 000 F.
+// Seulement pour le personnel coché « déclaré à l'IPRES / CSS ». La part salarié est retenue sur le net.
+const SQL_COTIS = (where) => `update app.salaires s set
+    cotisation = case when e.declare_ipres then round(least(s.montant + s.primes, 432000) * 0.056
+      + case when e.cadre then greatest(0, least(s.montant + s.primes, 1296000) - 432000) * 0.024 else 0 end)::int else 0 end,
+    charges = case when e.declare_ipres then round(least(s.montant + s.primes, 432000) * 0.084
+      + case when e.cadre then greatest(0, least(s.montant + s.primes, 1296000) - 432000) * 0.036 else 0 end
+      + least(s.montant + s.primes, 63000) * (7 + coalesce((select taux_at from app.etablissement where id=1), 1)) / 100)::int else 0 end
+  from app.enseignants e where e.id = s.personnel_id and s.paye_le is null and ${where}`;
 route("GET", "/salaires", async (ctx) => {
   exige(ctx, "finances.lire");
   const m1 = moisValide(ctx.query.mois);
+  await q(SQL_COTIS("s.mois = $1::date"), [m1]);
   return q(`select e.id as personnel_id, e.prenom, e.nom, e.service, e.poste, e.contrat, e.telephone, e.salaire as salaire_base, e.statut,
-      s.id, s.montant, s.primes, s.retenues, (s.montant + s.primes - s.retenues) as net, s.paye_le, s.mode, s.depense_id, s.note,
+      s.id, s.montant, s.primes, s.retenues, s.cotisation, s.charges, e.declare_ipres, e.cadre, e.ipres_numero, (s.montant + s.primes - s.retenues - s.cotisation) as net, s.paye_le, s.mode, s.depense_id, s.note,
       (select count(*) from app.personnel_absences a where a.personnel_id=e.id and a.type<>'retard' and a.date_debut >= $1::date and a.date_debut < ($1::date + interval '1 month')) as absences,
       (select count(*) from app.personnel_absences a where a.personnel_id=e.id and a.type='retard' and a.date_debut >= $1::date and a.date_debut < ($1::date + interval '1 month')) as retards
     from app.enseignants e left join app.salaires s on s.personnel_id=e.id and s.mois=$1::date
@@ -2648,7 +2673,8 @@ route("DELETE", "/salaires/:id", async (ctx) => {
 // Payer : le salaire net est enregistré dans les dépenses (catégorie Salaires).
 route("POST", "/salaires/:id/payer", async (ctx) => {
   exige(ctx, "depenses.ecrire");
-  const s = await one(`select s.*, (s.montant + s.primes - s.retenues) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
+  await q(SQL_COTIS("s.id = $1"), [ctx.params.id]);
+  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
   if (!s) fail(404, "Salaire introuvable.");
   if (s.paye_le) fail(400, "Ce salaire est déjà payé.");
   if (!(Number(s.net) > 0)) fail(400, "Le montant à payer est nul.");
@@ -2666,7 +2692,7 @@ route("POST", "/salaires/:id/payer", async (ctx) => {
 });
 route("POST", "/salaires/:id/annuler", async (ctx) => {
   exige(ctx, "depenses.ecrire");
-  const s = await one(`select s.*, (s.montant + s.primes - s.retenues) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
+  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
   if (!s?.paye_le) fail(400, "Ce salaire n'est pas payé.");
   await tx([
     ["delete from app.depenses where id=$1", [s.depense_id]],

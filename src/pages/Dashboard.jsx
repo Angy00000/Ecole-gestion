@@ -61,6 +61,18 @@ export default function Dashboard() {
   return (
     <div className="dash" style={{ marginTop: 14 }}>
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
+      {data.documents && (Number(data.documents.expires) > 0 || Number(data.documents.bientot) > 0 || data.documents.manquants) && (
+        <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
+          <AlertTriangle size={18} />
+          <span style={{ flex: 1 }}>
+            {Number(data.documents.expires) > 0 && <><strong>{data.documents.expires} document(s) officiel(s) expiré(s).</strong> </>}
+            {Number(data.documents.bientot) > 0 && <>{data.documents.bientot} expire(nt) dans moins de 60 jours. </>}
+            {data.documents.liste && <span className="small">{data.documents.liste}. </span>}
+            {data.documents.manquants && <span className="small">À classer : {data.documents.manquants.split(",").map((x) => ({ ninea: "NINEA", autorisation: "autorisation d'ouverture", rccm: "RCCM", statuts: "statuts" }[x] || x)).join(", ")}.</span>}
+          </span>
+          <Link className="btn sm" to="/archives">Voir les archives</Link>
+        </div>
+      )}
       <section className="hero lattice c12">
         <div className="grow">
           <span className="date"><CalendarDays size={15} />{JOURS[now.getDay()]} {now.getDate()} {MOIS[now.getMonth()]} {now.getFullYear()}</span>

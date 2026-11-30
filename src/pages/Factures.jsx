@@ -101,7 +101,7 @@ function Facture({ r, mois, etab }) {
       <header className="t-head">
         <img src="/logo.png" alt="" />
         <div className="t-school"><strong>{etab.nom}</strong><span>{etab.adresse}</span><span>Tél. {etab.telephones}</span>
-          <span>{etab.autorisation && `Autorisation ${etab.autorisation}`}{etab.ninea && ` · NINEA ${etab.ninea}`}</span></div>
+          <span>{etab.autorisation && `Autorisation ${etab.autorisation}`}{etab.ninea && ` · NINEA ${etab.ninea}`}{etab.rccm && ` · RCCM ${etab.rccm}`}</span></div>
       </header>
       <div className="t-title">
         <div><h1>Facture</h1><span className="t-copy">Mois de {moisLong(mois)}</span></div>

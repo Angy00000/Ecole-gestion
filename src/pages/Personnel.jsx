@@ -35,7 +35,7 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
     try {
       const d = { nom: v.nom, prenom: v.prenom, sexe: v.sexe || null, service: v.service, poste: v.poste, contrat: v.contrat || null, telephone: v.telephone, email: v.email, adresse: v.adresse,
         specialite: v.specialite, diplome: v.diplome, date_embauche: v.date_embauche || null, statut: v.statut, horaires: v.horaires, contact_urgence: v.contact_urgence, observations: v.observations, autres_services: autres.join(",") };
-      if (s.peut("finances.lire")) d.salaire = v.salaire || null;
+      if (s.peut("finances.lire")) { d.salaire = v.salaire || null; d.declare_ipres = !!v.declare_ipres; d.cadre = !!v.declare_ipres && !!v.cadre; d.ipres_numero = v.ipres_numero || null; }
       if (ens) d.classe_id = v.classe_id ? Number(v.classe_id) : null;
       if (p) await api.put(`/enseignants/${p.id}`, d); else await api.post("/enseignants", d);
       toast(p ? "Fiche mise à jour" : `${v.prenom} ${v.nom.toUpperCase()} ajouté(e)`);
@@ -76,6 +76,11 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
           <Field label="Personne à prévenir"><Input value={v.contact_urgence || ""} onChange={set("contact_urgence")} placeholder="Nom et téléphone" /></Field>
           <Field label="Diplôme / formation"><Input value={v.diplome || ""} onChange={set("diplome")} placeholder={ens ? "CAP, CEAP, licence…" : ""} /></Field>
           {s.peut("finances.lire") && <Field label="Salaire mensuel"><Money value={v.salaire} onChange={(x) => setV({ ...v, salaire: x })} /></Field>}
+          {s.peut("finances.lire") && <Field label="IPRES / CSS" hint="Coché : les cotisations sont calculées sur ses salaires.">
+            <label className="row" style={{ gap: 8, alignItems: "center" }}><input type="checkbox" checked={!!v.declare_ipres} onChange={(e) => setV({ ...v, declare_ipres: e.target.checked })} />Déclaré(e) à l'IPRES et à la CSS</label>
+            {v.declare_ipres && <label className="row" style={{ gap: 8, alignItems: "center", marginTop: 6 }}><input type="checkbox" checked={!!v.cadre} onChange={(e) => setV({ ...v, cadre: e.target.checked })} />Cadre (régime complémentaire)</label>}
+          </Field>}
+          {s.peut("finances.lire") && v.declare_ipres && <Field label="N° IPRES de la personne"><Input value={v.ipres_numero || ""} onChange={set("ipres_numero")} /></Field>}
           {ens && <Field label="Spécialité"><Input value={v.specialite || ""} onChange={set("specialite")} placeholder="Instituteur, anglais…" /></Field>}
           {ens && <Field label="Classe (titulaire)">
             <Select value={v.classe_id || ""} onChange={(e) => setV({ ...v, classe_id: e.target.value })}>
@@ -320,7 +325,7 @@ function Salaires() {
       <div className="card">
         {isLoading ? <Spinner /> : error ? <div style={{ padding: 18 }}><ErrorBox error={error} /></div> : !data.length ? <Empty icon={Wallet} title="Aucun personnel en poste" /> : (
           <div className="table-wrap"><table className="table">
-            <thead><tr><th>Personne</th><th className="r">Salaire</th><th className="r hide-m">Primes</th><th className="r hide-m">Retenues</th><th className="r">Net</th><th className="hide-m">Absences</th><th>Paiement</th><th /></tr></thead>
+            <thead><tr><th>Personne</th><th className="r">Salaire</th><th className="r hide-m">Primes</th><th className="r hide-m">Retenues</th><th className="r hide-m">IPRES</th><th className="r">Net</th><th className="hide-m">Absences</th><th>Paiement</th><th /></tr></thead>
             <tbody>{data.map((r) => (
               <tr key={r.personnel_id}>
                 <td><strong>{r.prenom} {r.nom}</strong><div className="xs muted">{r.poste || SERVICES[r.service]?.nom}</div></td>
@@ -328,6 +333,7 @@ function Salaires() {
                   <td className="r nw">{fcfa(r.montant)}</td>
                   <td className="r hide-m">{r.primes ? fcfa(r.primes) : "—"}</td>
                   <td className="r hide-m">{r.retenues ? fcfa(r.retenues) : "—"}</td>
+                  <td className="r hide-m">{r.cotisation ? fcfa(r.cotisation) : "—"}</td>
                   <td className="r amount nw">{fcfa(r.net)}</td>
                   <td className="hide-m small">{Number(r.absences) ? `${r.absences} abs.` : ""}{Number(r.retards) ? ` ${r.retards} ret.` : ""}{!Number(r.absences) && !Number(r.retards) ? <span className="muted">—</span> : ""}</td>
                   <td>{r.paye_le ? <span className="badge green">Payé le {date(r.paye_le)}</span> : <span className="badge gold">À payer</span>}</td>
@@ -359,7 +365,7 @@ function SalaireModal({ r, mois, onClose, onDone }) {
   const toast = useToast();
   const [v, setV] = useState({ montant: r.montant, primes: r.primes || 0, retenues: r.retenues || 0, note: r.note || "" });
   const [error, setError] = useState(null);
-  const net = (Number(v.montant) || 0) + (Number(v.primes) || 0) - (Number(v.retenues) || 0);
+  const net = (Number(v.montant) || 0) + (Number(v.primes) || 0) - (Number(v.retenues) || 0) - (r.declare_ipres ? Number(r.cotisation) || 0 : 0);
   const save = async () => {
     setError(null);
     try {
@@ -377,6 +383,7 @@ function SalaireModal({ r, mois, onClose, onDone }) {
           <Field label="Retenues" hint="Avances, absences…"><Money value={v.retenues} onChange={(x) => setV({ ...v, retenues: x })} /></Field>
         </div>
         <Field label="Remarque"><Input value={v.note} onChange={(e) => setV({ ...v, note: e.target.value })} placeholder="Ex. avance de 10 000 F le 12" /></Field>
+        {r.declare_ipres && <p className="xs muted">Retenue IPRES : {fcfa(r.cotisation || 0)} (recalculée à l'enregistrement si le salaire ou les primes changent).</p>}
         <p className="small">Net à payer : <strong style={{ fontSize: 18 }}>{fcfa(net)}</strong></p>
       </div>
     </Modal>
@@ -466,9 +473,11 @@ export function PersonnelImpression() {
             <tr><td>Salaire de base</td><td>{fcfa(r.montant)}</td></tr>
             {r.primes > 0 && <tr><td>Primes</td><td>+ {fcfa(r.primes)}</td></tr>}
             {r.retenues > 0 && <tr><td>Retenues{r.note ? ` (${r.note})` : ""}</td><td>− {fcfa(r.retenues)}</td></tr>}
+            {r.cotisation > 0 && <tr><td>Cotisation IPRES (part salarié){r.ipres_numero ? ` — n° ${r.ipres_numero}` : ""}</td><td>− {fcfa(r.cotisation)}</td></tr>}
           </tbody>
           <tfoot><tr><td>Net à payer</td><td>{fcfa(r.net)}</td></tr></tfoot>
         </table>
+        {r.charges > 0 && <p className="bp-meta">Charges payées par l'école (IPRES et CSS) : {fcfa(r.charges)}{etab.ipres_numero ? ` · Employeur IPRES n° ${etab.ipres_numero}` : ""}</p>}
         <p className="bp-meta">{r.paye_le ? <>Payé le <strong>{date(r.paye_le)}</strong>{r.mode ? ` · ${MODES[r.mode]}` : ""}</> : "Non encore payé"}{Number(r.absences) || Number(r.retards) ? ` · Ce mois : ${r.absences} absence(s), ${r.retards} retard(s)` : ""}</p>
         <div className="t-foot"><div className="t-sign"><span>Signature du salarié</span></div><div className="t-sign"><span>La Direction</span></div></div>
       </article>

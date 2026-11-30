@@ -37,7 +37,7 @@ export function Ticket({ r, etab, sit, copie, rectifie }) {
           <strong>{etab.nom}</strong>
           <span>{etab.adresse}</span>
           <span>Tél. {etab.telephones}</span>
-          <span>{etab.autorisation && `Autorisation ${etab.autorisation}`}{etab.ninea && ` · NINEA ${etab.ninea}`}{etab.bp && ` · BP ${etab.bp}`}</span>
+          <span>{etab.autorisation && `Autorisation ${etab.autorisation}`}{etab.ninea && ` · NINEA ${etab.ninea}`}{etab.rccm && ` · RCCM ${etab.rccm}`}{etab.bp && ` · BP ${etab.bp}`}</span>
         </div>
       </header>
       <div className="t-title">
