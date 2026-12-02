@@ -87,8 +87,8 @@ const DROITS = {
                "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire",
                "pedagogie.lire", "pedagogie.ecrire", "enseignants.ecrire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire",
                "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire"],
-  comptable:  ["eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire"],
-  secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire"],
+  comptable:  ["eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire", "reunions.ecrire"],
+  secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "reunions.ecrire"],
   professeur: ["eleves.lire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire"],
   // Infirmerie : passages à l'infirmerie et fiches santé, sans argent ni pédagogie
   infirmier:  ["eleves.lire", "infirmerie.lire", "infirmerie.ecrire"],
