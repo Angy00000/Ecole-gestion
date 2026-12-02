@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Users, PenLine, CalendarCheck, CalendarClock, FileText, CalendarDays, ChevronRight } from "lucide-react";
+import { Users, PenLine, CalendarCheck, CalendarClock, FileText, CalendarDays, ChevronRight, Handshake } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { initiales } from "../lib/format";
@@ -34,6 +34,7 @@ export default function EspaceProf() {
     { to: "/absences", icon: CalendarCheck, l: "Faire l'appel", d: "Absences et retards", t: "coral" },
     { to: "/emploi", icon: CalendarClock, l: "Emploi du temps", d: "Voir et imprimer", t: "azure" },
     { to: "/notes?vue=bulletins", icon: FileText, l: "Bulletins", d: "Moyennes et appréciations", t: "green" },
+    { to: "/reunions", icon: Handshake, l: "Réunions", d: "Convocations et procès-verbaux", t: "teal" },
   ];
   return (
     <div className="prof-space" style={{ marginTop: 14 }}>

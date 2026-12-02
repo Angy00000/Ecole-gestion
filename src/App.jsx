@@ -39,6 +39,7 @@ import Archives from "./pages/Archives";
 import Infirmerie from "./pages/Infirmerie";
 import VieScolaire, { VieScolaireImpression } from "./pages/VieScolaire";
 import { RapportImpression as RapportInfirmerie } from "./pages/InfirmerieRapport";
+import Reunions, { ReunionFiche, PvImpression } from "./pages/Reunions";
 
 export default function App() {
   const s = useSession();
@@ -54,6 +55,7 @@ export default function App() {
     <Routes>
       <Route path="emploi/imprimer" element={<EmploiImpression />} />
       <Route path="bulletins/imprimer" element={<Bulletins />} />
+      <Route path="reunions/:id/pv" element={<PvImpression />} />
       <Route element={<Layout />}>
         <Route index element={<EspaceProf />} />
         <Route path="eleves" element={<Eleves />} />
@@ -61,6 +63,8 @@ export default function App() {
         <Route path="notes" element={<Notes />} />
         <Route path="absences" element={<Absences />} />
         <Route path="emploi" element={<Emploi />} />
+        <Route path="reunions" element={<Reunions />} />
+        <Route path="reunions/:id" element={<ReunionFiche />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -72,6 +76,7 @@ export default function App() {
         <Route path="imprimes/imprimer" element={<ViergesImpression />} />
         <Route path="listes/imprimer" element={<ListeImpression />} />
         <Route path="fournitures/liste" element={<ListeFournituresImpression />} />
+        <Route path="reunions/:id/pv" element={<PvImpression />} />
         {s.peut("eleves.ecrire") && <Route path="acces-parents/imprimer" element={<CartesAccesImpression />} />}
         {s.peut("pedagogie.lire") && <Route path="emploi/imprimer" element={<EmploiImpression />} />}
         {s.peut("infirmerie.lire") && <Route path="infirmerie/rapport" element={<RapportInfirmerie />} />}
@@ -88,6 +93,8 @@ export default function App() {
           <Route path="imprimes" element={<Vierges />} />
           <Route path="listes" element={<Listes />} />
           <Route path="parametres/*" element={<Parametres />} />
+          <Route path="reunions" element={<Reunions />} />
+          <Route path="reunions/:id" element={<ReunionFiche />} />
           {s.gardien && <Route path="gardien" element={<Gardien />} />}
           {s.peut("etablissement.ecrire") && <Route path="archives" element={<Archives />} />}
           {(s.peut("finances.lire") || s.peut("finances.encaisser")) && <Route path="paiements" element={<Encaissements />} />}

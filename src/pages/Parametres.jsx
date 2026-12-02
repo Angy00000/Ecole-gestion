@@ -158,6 +158,7 @@ const GROUPES_DROITS = [
   ["Vie scolaire", [["surveillance.lire", "Voir la vie scolaire : discipline, sorties, présence du personnel"], ["surveillance.ecrire", "Noter retards, discipline, sorties et présence du personnel"]]],
   ["Infirmerie", [["infirmerie.lire", "Voir les passages à l'infirmerie et les fiches santé"], ["infirmerie.ecrire", "Enregistrer les passages et remplir les fiches santé"]]],
   ["Argent", [["finances.lire", "Voir les paiements, factures, impayés, tarifs"], ["finances.encaisser", "Encaisser et vendre (sans voir les montants encaissés)"], ["finances.annuler", "Annuler et corriger les reçus des autres"], ["depenses.lire", "Voir dépenses et recettes"], ["depenses.ecrire", "Saisir dépenses, recettes et stock"]]],
+  ["Réunions", [["reunions.ecrire", "Organiser les réunions : convocations, présences, procès-verbal et décisions (sans ce droit, on voit seulement les réunions où l'on est convoqué)"]]],
   ["Événements", [["evenements.lire", "Voir les événements, cartes de soutien et invités"], ["evenements.ecrire", "Organiser les événements : cartes, invités, budget, supports"]]],
   ["Administration", [["etablissement.ecrire", "Paramètres de l'école et sauvegarde"], ["annees.ecrire", "Années scolaires"], ["journal.lire", "Journal des actions"], ["utilisateurs", "Gérer les comptes utilisateurs"]]],
 ];

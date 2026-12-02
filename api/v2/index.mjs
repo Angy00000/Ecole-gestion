@@ -86,7 +86,7 @@ const DROITS = {
   direction:  ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire",
                "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire",
                "pedagogie.lire", "pedagogie.ecrire", "enseignants.ecrire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire",
-               "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire"],
+               "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire"],
   comptable:  ["eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire"],
   secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire"],
   professeur: ["eleves.lire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire"],
@@ -96,7 +96,7 @@ const DROITS = {
   surveillant: ["eleves.lire", "pedagogie.lire", "absences.ecrire", "surveillance.lire", "surveillance.ecrire", "personnel.lire", "infirmerie.lire"],
 };
 const CODES_DROITS = ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire", "enseignants.ecrire",
-  "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire", "utilisateurs", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire"];
+  "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire", "utilisateurs", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire"];
 const LIBELLES_ROLES = { admin: "Administrateur", direction: "Direction", comptable: "Comptable", secretaire: "Secrétariat", professeur: "Enseignant", infirmier: "Infirmerie", surveillant: "Surveillant général" };
 // Rôles créés ou modifiés dans Paramètres (table app.roles), rechargés toutes les 30 s.
 let ROLES_PERSO = {}, ROLES_AT = 0;
@@ -158,7 +158,8 @@ const verifierEleve = async (ctx, eleveId) => {
 const ESPACE_PROF = new Set(["GET /auth/me", "POST /auth/password", "GET /bootstrap", "GET /annees", "GET /classes", "GET /dashboard",
   "GET /eleves", "GET /eleves/:id", "GET /classes/:id/matieres", "GET /evaluations", "POST /evaluations", "PUT /evaluations/:id", "DELETE /evaluations/:id",
   "GET /evaluations/:id/notes", "PUT /evaluations/:id/notes", "GET /bulletins", "PUT /appreciations", "GET /appel", "PUT /appel",
-  "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi"]);
+  "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi",
+  "GET /reunions", "GET /reunions/:id", "GET /reunion-actions", "PUT /reunion-actions/:id"]);
 const espaceProf = (u) => !!u?.classe_seule && u.role !== "admin";
 const exige = (ctx, droit) => { if (!peut(ctx.user, droit)) fail(403, "Vous n'avez pas les droits pour cette action."); };
 const exigeUn = (ctx, droits) => { if (!droits.some((d) => peut(ctx.user, d))) fail(403, "Vous n'avez pas les droits pour cette action."); };
@@ -3346,6 +3347,207 @@ route("GET", "/journal", async (ctx) => {
   exige(ctx, "journal.lire");
   return q(`select j.*, u.prenom || ' ' || u.nom as utilisateur from app.journal j
     left join app.utilisateurs u on u.id=j.utilisateur_id order by j.created_at desc limit $1`, [Math.min(Number(ctx.query.limit) || 100, 500)]);
+});
+
+// ═══ RÉUNIONS : réunions administratives et réunions de tout le personnel ═══
+// La direction (droit « reunions.ecrire ») planifie, convoque, note les présences, rédige le PV et suit les décisions.
+// Chaque membre du personnel qui a un compte voit les réunions où il est convoqué, et le PV une fois publié.
+let tablesReunions = null; // tables créées au premier usage
+const schemaReunions = () => (tablesReunions ||= tx([
+  [`create table if not exists app.reunions (
+    id serial primary key, type text not null default 'administrative', titre text not null, date_reunion date not null,
+    heure text, heure_fin text, lieu text, ordre_du_jour text, statut text not null default 'prevue',
+    pv text, pv_publie boolean not null default false, secretaire_seance text,
+    cree_par integer references app.utilisateurs(id), created_at timestamptz not null default now(), updated_at timestamptz not null default now())`],
+  [`create table if not exists app.reunion_participants (
+    reunion_id integer not null references app.reunions(id) on delete cascade,
+    personnel_id integer not null references app.enseignants(id) on delete cascade,
+    presence text not null default 'convoque', convoque_le timestamptz, primary key (reunion_id, personnel_id))`],
+  [`create table if not exists app.reunion_actions (
+    id serial primary key, reunion_id integer not null references app.reunions(id) on delete cascade, libelle text not null,
+    responsable_id integer references app.enseignants(id) on delete set null, echeance date, statut text not null default 'a_faire',
+    note text, created_at timestamptz not null default now(), updated_at timestamptz not null default now())`],
+]).catch((e) => { tablesReunions = null; throw e; }));
+const TYPES_REUNION = ["administrative", "generale", "pedagogique", "autre"];
+const STATUTS_REUNION = ["prevue", "tenue", "annulee"];
+const PRESENCES = ["convoque", "present", "absent", "excuse"];
+const STATUTS_ACTION = ["a_faire", "en_cours", "fait"];
+const COLS_REUNION = ["type", "titre", "date_reunion", "heure", "heure_fin", "lieu", "ordre_du_jour", "statut", "pv", "pv_publie", "secretaire_seance"];
+const gereReunions = (u) => peut(u, "reunions.ecrire") || peut(u, "etablissement.ecrire");
+const exigeReunions = (ctx) => { if (!gereReunions(ctx.user)) fail(403, "Seule la direction organise les réunions."); };
+// Fiches du personnel liées au compte connecté
+const mesFiches = async (ctx) => (ctx._fiches ||= (await q("select id from app.enseignants where utilisateur_id=$1", [ctx.user.id])).map((x) => x.id));
+const tableau = (ids) => `{${ids.map(Number).filter(Boolean).join(",")}}`;
+const reunionValide = (d) => {
+  if (d.type && !TYPES_REUNION.includes(d.type)) fail(400, "Type de réunion invalide.");
+  if (d.statut && !STATUTS_REUNION.includes(d.statut)) fail(400, "Statut invalide.");
+  if ("titre" in d && d.titre != null) d.titre = String(d.titre).trim();
+  if ("pv_publie" in d) d.pv_publie = !!d.pv_publie;
+  return d;
+};
+// Participants : liste d'identifiants, ou « tous » pour tout le personnel actif
+const idsParticipants = async (v) => {
+  if (v === "tous") return (await q("select id from app.enseignants where coalesce(statut,'actif')='actif'")).map((x) => x.id);
+  return Array.isArray(v) ? [...new Set(v.map(Number).filter(Boolean))] : null;
+};
+const fixerParticipants = (reunionId, ids) => tx([
+  ["delete from app.reunion_participants where reunion_id=$1 and not (personnel_id = any($2::int[]))", [reunionId, tableau(ids)]],
+  ["insert into app.reunion_participants (reunion_id, personnel_id) select $1, x from unnest($2::int[]) x on conflict do nothing", [reunionId, tableau(ids)]],
+]);
+// Accès à une réunion : la direction voit tout ; le personnel, seulement les réunions où il est convoqué.
+const reunionVisible = async (ctx, id) => {
+  const r = await one("select * from app.reunions where id=$1", [id]);
+  if (!r) fail(404, "Réunion introuvable.");
+  if (gereReunions(ctx.user)) return r;
+  const moi = await mesFiches(ctx);
+  const ok = moi.length && await one("select 1 as ok from app.reunion_participants where reunion_id=$1 and personnel_id = any($2::int[])", [id, tableau(moi)]);
+  if (!ok) fail(403, "Vous n'êtes pas convoqué(e) à cette réunion.");
+  return r;
+};
+const SQL_LISTE_REUNIONS = `select r.id, r.type, r.titre, r.date_reunion, r.heure, r.heure_fin, r.lieu, r.statut, r.pv_publie, (r.pv is not null and r.pv <> '') as a_pv,
+    (select count(*)::int from app.reunion_participants p where p.reunion_id=r.id) as participants,
+    (select count(*)::int from app.reunion_participants p where p.reunion_id=r.id and p.presence='present') as presents,
+    (select count(*)::int from app.reunion_actions a where a.reunion_id=r.id) as actions,
+    (select count(*)::int from app.reunion_actions a where a.reunion_id=r.id and a.statut<>'fait') as actions_ouvertes
+  from app.reunions r`;
+
+route("GET", "/reunions", async (ctx) => {
+  await schemaReunions();
+  const w = ["1=1"], p = [];
+  if (!gereReunions(ctx.user)) {
+    p.push(tableau(await mesFiches(ctx)));
+    w.push(`exists (select 1 from app.reunion_participants x where x.reunion_id=r.id and x.personnel_id = any($${p.length}::int[]))`);
+  }
+  if (ctx.query.type) { p.push(ctx.query.type); w.push(`r.type=$${p.length}`); }
+  if (ctx.query.q) { p.push(`%${ctx.query.q}%`); w.push(`(r.titre ilike $${p.length} or r.ordre_du_jour ilike $${p.length} or r.pv ilike $${p.length})`); }
+  return { rows: await q(`${SQL_LISTE_REUNIONS} where ${w.join(" and ")} order by r.date_reunion desc, r.heure desc nulls last, r.id desc limit 500`, p), gere: gereReunions(ctx.user) };
+});
+route("GET", "/reunions/:id", async (ctx) => {
+  await schemaReunions();
+  const r = await reunionVisible(ctx, ctx.params.id);
+  const gere = gereReunions(ctx.user);
+  const [participants, actions] = await tx([
+    [`select p.personnel_id as id, p.presence, p.convoque_le, e.nom, e.prenom, e.service, e.poste, e.telephone, e.sexe
+      from app.reunion_participants p join app.enseignants e on e.id=p.personnel_id where p.reunion_id=$1
+      order by array_position(string_to_array($2,','), coalesce(e.service,'autre')), e.nom, e.prenom`, [r.id, SERVICES_PERSO.join(",")]],
+    [`select a.*, e.prenom || ' ' || e.nom as responsable from app.reunion_actions a left join app.enseignants e on e.id=a.responsable_id
+      where a.reunion_id=$1 order by a.statut='fait', a.echeance nulls last, a.id`, [r.id]],
+  ]);
+  const auteur = r.cree_par ? await one("select prenom || ' ' || nom as nom from app.utilisateurs where id=$1", [r.cree_par]) : null;
+  // Le PV n'est montré au personnel qu'une fois publié par la direction
+  const out = { ...r, cree_par_nom: auteur?.nom || null, participants, actions, gere, mes_fiches: await mesFiches(ctx) };
+  if (!gere && !r.pv_publie) out.pv = null;
+  if (!gere) for (const x of participants) delete x.telephone;
+  return out;
+});
+route("POST", "/reunions", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const d = reunionValide(pick(ctx.body, COLS_REUNION));
+  requis(d, [["titre", "Le titre"], ["date_reunion", "La date"]]);
+  d.cree_par = ctx.user.id;
+  const r = await one(...insertSql("app.reunions", d));
+  const ids = await idsParticipants(ctx.body.participants);
+  if (ids) await fixerParticipants(r.id, ids);
+  await journal(ctx, "creation", "reunion", r.id, { titre: r.titre, date: r.date_reunion, participants: ids?.length || 0 });
+  return r;
+});
+route("PUT", "/reunions/:id", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const d = reunionValide(pick(ctx.body, COLS_REUNION));
+  if ("titre" in d) requis(d, [["titre", "Le titre"]]);
+  if ("date_reunion" in d) requis(d, [["date_reunion", "La date"]]);
+  const r = Object.keys(d).length ? await one(...updateSql("app.reunions", ctx.params.id, d, ", updated_at=now()")) : await one("select * from app.reunions where id=$1", [ctx.params.id]);
+  if (!r) fail(404, "Réunion introuvable.");
+  const ids = await idsParticipants(ctx.body.participants);
+  if (ids) await fixerParticipants(r.id, ids);
+  await journal(ctx, "modification", "reunion", r.id, { titre: r.titre, statut: r.statut, pv_publie: r.pv_publie });
+  return r;
+});
+route("DELETE", "/reunions/:id", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const r = await one("delete from app.reunions where id=$1 returning id, titre, date_reunion", [ctx.params.id]);
+  if (!r) fail(404, "Réunion introuvable.");
+  await journal(ctx, "suppression", "reunion", r.id, { titre: r.titre, date: r.date_reunion });
+  return { ok: true };
+});
+// Feuille de présence : { presences: { personnel_id: "present" | "absent" | "excuse" | "convoque" } }
+route("PUT", "/reunions/:id/presences", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const lignes = Object.entries(ctx.body.presences || {}).filter(([, v]) => PRESENCES.includes(v));
+  if (!lignes.length) fail(400, "Aucune présence à enregistrer.");
+  await tx(lignes.map(([pid, v]) => ["update app.reunion_participants set presence=$3 where reunion_id=$1 and personnel_id=$2", [ctx.params.id, pid, v]]));
+  await journal(ctx, "modification", "presences_reunion", Number(ctx.params.id), { n: lignes.length });
+  return { ok: true };
+});
+// Convocations envoyées (WhatsApp) : on garde la date pour savoir qui a déjà été prévenu
+route("POST", "/reunions/:id/convoques", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const ids = await idsParticipants(ctx.body.personnel_ids);
+  if (!ids?.length) return { ok: true };
+  await q("update app.reunion_participants set convoque_le=now() where reunion_id=$1 and personnel_id = any($2::int[])", [ctx.params.id, tableau(ids)]);
+  return { ok: true };
+});
+
+// Décisions et suivi : chaque décision a un responsable, une échéance et un statut
+const COLS_ACTION = ["libelle", "responsable_id", "echeance", "statut", "note"];
+const actionValide = (d) => {
+  if (d.statut && !STATUTS_ACTION.includes(d.statut)) fail(400, "Statut invalide.");
+  if ("libelle" in d) requis(d, [["libelle", "La décision"]]);
+  return d;
+};
+route("GET", "/reunion-actions", async (ctx) => {
+  await schemaReunions();
+  const w = ["1=1"], p = [];
+  if (!gereReunions(ctx.user)) { p.push(tableau(await mesFiches(ctx))); w.push(`a.responsable_id = any($${p.length}::int[])`); }
+  if (ctx.query.statut === "ouvertes") w.push("a.statut<>'fait'");
+  return q(`select a.*, e.prenom || ' ' || e.nom as responsable, r.titre as reunion, r.date_reunion, r.type as reunion_type
+    from app.reunion_actions a join app.reunions r on r.id=a.reunion_id left join app.enseignants e on e.id=a.responsable_id
+    where ${w.join(" and ")} order by a.statut='fait', a.echeance nulls last, r.date_reunion desc, a.id limit 500`, p);
+});
+route("POST", "/reunions/:id/actions", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const d = actionValide(pick(ctx.body, COLS_ACTION));
+  requis(d, [["libelle", "La décision"]]);
+  d.reunion_id = Number(ctx.params.id);
+  const r = await one(...insertSql("app.reunion_actions", d));
+  await journal(ctx, "creation", "decision_reunion", r.id, { reunion_id: r.reunion_id, libelle: r.libelle });
+  return r;
+});
+route("PUT", "/reunion-actions/:id", async (ctx) => {
+  await schemaReunions();
+  const a = await one("select * from app.reunion_actions where id=$1", [ctx.params.id]);
+  if (!a) fail(404, "Décision introuvable.");
+  let d;
+  if (gereReunions(ctx.user)) d = actionValide(pick(ctx.body, COLS_ACTION));
+  else {
+    // Le responsable d'une décision peut seulement en changer l'avancement et ajouter une note
+    if (!(await mesFiches(ctx)).includes(a.responsable_id)) fail(403, "Seul le responsable de cette décision peut la mettre à jour.");
+    d = actionValide(pick(ctx.body, ["statut", "note"]));
+  }
+  const r = await one(...updateSql("app.reunion_actions", a.id, d, ", updated_at=now()"));
+  await journal(ctx, "modification", "decision_reunion", r.id, { statut: r.statut });
+  return r;
+});
+route("DELETE", "/reunion-actions/:id", async (ctx) => {
+  exigeReunions(ctx);
+  await schemaReunions();
+  const r = await one("delete from app.reunion_actions where id=$1 returning id, reunion_id, libelle", [ctx.params.id]);
+  if (!r) fail(404, "Décision introuvable.");
+  await journal(ctx, "suppression", "decision_reunion", r.id, r);
+  return { ok: true };
+});
+// Personnel à convoquer (pour la direction)
+route("GET", "/reunions-personnel", async (ctx) => {
+  exigeReunions(ctx);
+  return q(`select e.id, e.nom, e.prenom, e.service, e.autres_services, e.poste, e.telephone, e.statut, e.utilisateur_id is not null as a_compte
+    from app.enseignants e where coalesce(e.statut,'actif')='actif'
+    order by array_position(string_to_array($1,','), coalesce(e.service,'autre')), e.nom, e.prenom`, [SERVICES_PERSO.join(",")]);
 });
 
 // ── Santé ─────────────────────────────────────────────────────────────────
