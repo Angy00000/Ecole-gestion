@@ -86,9 +86,9 @@ const DROITS = {
   direction:  ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire",
                "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire",
                "pedagogie.lire", "pedagogie.ecrire", "enseignants.ecrire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire",
-               "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire"],
+               "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire", "annonces.ecrire"],
   comptable:  ["eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire", "reunions.ecrire"],
-  secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "reunions.ecrire"],
+  secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "reunions.ecrire", "annonces.ecrire"],
   professeur: ["eleves.lire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire"],
   // Infirmerie : passages à l'infirmerie et fiches santé, sans argent ni pédagogie
   infirmier:  ["eleves.lire", "infirmerie.lire", "infirmerie.ecrire"],
@@ -96,7 +96,7 @@ const DROITS = {
   surveillant: ["eleves.lire", "pedagogie.lire", "absences.ecrire", "surveillance.lire", "surveillance.ecrire", "personnel.lire", "infirmerie.lire"],
 };
 const CODES_DROITS = ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire", "enseignants.ecrire",
-  "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire", "utilisateurs", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire"];
+  "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire", "utilisateurs", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire", "annonces.ecrire"];
 const LIBELLES_ROLES = { admin: "Administrateur", direction: "Direction", comptable: "Comptable", secretaire: "Secrétariat", professeur: "Enseignant", infirmier: "Infirmerie", surveillant: "Surveillant général" };
 // Rôles créés ou modifiés dans Paramètres (table app.roles), rechargés toutes les 30 s.
 let ROLES_PERSO = {}, ROLES_AT = 0;
@@ -159,7 +159,8 @@ const ESPACE_PROF = new Set(["GET /auth/me", "POST /auth/password", "GET /bootst
   "GET /eleves", "GET /eleves/:id", "GET /classes/:id/matieres", "GET /evaluations", "POST /evaluations", "PUT /evaluations/:id", "DELETE /evaluations/:id",
   "GET /evaluations/:id/notes", "PUT /evaluations/:id/notes", "GET /bulletins", "PUT /appreciations", "GET /appel", "PUT /appel",
   "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi",
-  "GET /reunions", "GET /reunions/:id", "GET /reunion-actions", "PUT /reunion-actions/:id"]);
+  "GET /reunions", "GET /reunions/:id", "GET /reunion-actions", "PUT /reunion-actions/:id",
+  "GET /annonces", "GET /annonces/non-lues", "POST /annonces/:id/lu"]);
 const espaceProf = (u) => !!u?.classe_seule && u.role !== "admin";
 const exige = (ctx, droit) => { if (!peut(ctx.user, droit)) fail(403, "Vous n'avez pas les droits pour cette action."); };
 const exigeUn = (ctx, droits) => { if (!droits.some((d) => peut(ctx.user, d))) fail(403, "Vous n'avez pas les droits pour cette action."); };
@@ -415,7 +416,7 @@ route("GET", "/parents/enfant", async (ctx) => {
   const ins = await one(`select i.id, i.classe_id, c.nom as classe, a.libelle as annee, t.prenom || ' ' || t.nom as titulaire
     from app.inscriptions i join app.annees a on a.id=i.annee_id and a.active join app.classes c on c.id=i.classe_id left join app.enseignants t on t.id=c.titulaire_id
     where i.eleve_id=$1 and i.statut='active' order by i.id desc limit 1`, [id]);
-  if (!ins) return { eleve: e, etablissement: etab, inscription: null };
+  if (!ins) return { eleve: e, etablissement: etab, inscription: null, annonces: await annoncesParent(id, null).catch(() => []) };
   const [recus, notes, absences, edt, fournitures] = await tx([
     [`select r.id, r.numero, r.date_paiement::text, r.montant, r.mode, r.annule,
         (select json_agg(json_build_object('type', p.type, 'mois', to_char(p.mois,'YYYY-MM'), 'montant', p.montant, 'libelle', p.libelle) order by p.mois nulls first, p.id) from app.paiements p where p.recu_id=r.id) as lignes
@@ -437,7 +438,8 @@ route("GET", "/parents/enfant", async (ctx) => {
     if (r) bulletins.push({ trimestre: tri, moyenne: r.moyenne, rang: r.rang, total: r.total, sur: r.sur, moyenne_generale: r.moyenne_generale, rang_general: r.rang_general, mention: r.mention, effectif: b.stats.effectif, moyenne_classe: b.stats.moyenne,
       bareme: b.classe.bareme, lignes: r.lignes, observation: r.observation, decision: r.decision, absences: r.absences, retards: r.retards });
   }
-  return { eleve: e, etablissement: etab, inscription: ins, situation: sit, recus, notes, absences, emploi: edt, fournitures, bulletins };
+  const annonces = await annoncesParent(id, ins.classe_id).catch(() => []);
+  return { eleve: e, etablissement: etab, inscription: ins, situation: sit, recus, notes, absences, emploi: edt, fournitures, bulletins, annonces };
 }, { public: true });
 
 route("POST", "/auth/password", async (ctx) => {
@@ -3549,6 +3551,157 @@ route("GET", "/reunions-personnel", async (ctx) => {
     from app.enseignants e where coalesce(e.statut,'actif')='actif'
     order by array_position(string_to_array($1,','), coalesce(e.service,'autre')), e.nom, e.prenom`, [SERVICES_PERSO.join(",")]);
 });
+
+// ═══ ANNONCES : informations de l'école pour le personnel et les parents ═══
+// Publiées par la direction / le secrétariat (droit « annonces.ecrire »). Le personnel les lit dans le logiciel,
+// les parents dans l'espace parents (toutes les classes ou certaines). On garde qui les a lues.
+let tablesAnnonces = null;
+const schemaAnnonces = () => (tablesAnnonces ||= tx([
+  [`create table if not exists app.annonces (
+    id serial primary key, titre text not null, contenu text, importance text not null default 'normale', epinglee boolean not null default false,
+    pour_personnel text, pour_parents boolean not null default false, classes integer[] not null default '{}',
+    expire_le date, fichier bytea, fichier_nom text, fichier_type text, fichier_taille integer, fichier_jeton text unique,
+    auteur_id integer references app.utilisateurs(id), created_at timestamptz not null default now(), updated_at timestamptz not null default now())`],
+  [`create table if not exists app.annonces_lectures (annonce_id integer not null references app.annonces(id) on delete cascade,
+    utilisateur_id integer not null references app.utilisateurs(id) on delete cascade, lu_le timestamptz not null default now(), primary key (annonce_id, utilisateur_id))`],
+  [`create table if not exists app.annonces_lectures_parents (annonce_id integer not null references app.annonces(id) on delete cascade,
+    eleve_id integer not null references app.eleves(id) on delete cascade, lu_le timestamptz not null default now(), primary key (annonce_id, eleve_id))`],
+]).catch((e) => { tablesAnnonces = null; throw e; }));
+const CIBLES_PERSO = ["tous", "enseignants", "administration"];
+const gereAnnonces = (u) => peut(u, "annonces.ecrire") || peut(u, "etablissement.ecrire");
+const exigeAnnonces = (ctx) => { if (!gereAnnonces(ctx.user)) fail(403, "Seuls la direction et le secrétariat publient les annonces."); };
+// Un compte « enseignant » est limité à sa classe (ou a le rôle professeur) ; les autres comptes sont l'administration.
+const estEnseignant = (u) => u.role === "professeur" || (!!u.classe_seule && u.role !== "admin");
+const ciblesDe = (u) => ["tous", estEnseignant(u) ? "enseignants" : "administration"];
+const COLS_ANNONCE = "a.id, a.titre, a.contenu, a.importance, a.epinglee, a.pour_personnel, a.pour_parents, array_to_json(a.classes) as classes, a.expire_le, a.fichier_nom, a.fichier_type, a.fichier_taille, a.fichier_jeton, a.created_at, a.updated_at";
+const enCours = "(a.expire_le is null or a.expire_le >= current_date)";
+const annonceValide = async (b) => {
+  const d = {};
+  if ("titre" in b) { d.titre = String(b.titre || "").trim().slice(0, 200); if (!d.titre) fail(400, "Le titre est obligatoire."); }
+  if ("contenu" in b) d.contenu = b.contenu ? String(b.contenu).slice(0, 20000) : null;
+  if ("importance" in b) d.importance = b.importance === "importante" ? "importante" : "normale";
+  if ("epinglee" in b) d.epinglee = !!b.epinglee;
+  if ("pour_personnel" in b) d.pour_personnel = CIBLES_PERSO.includes(b.pour_personnel) ? b.pour_personnel : null;
+  if ("pour_parents" in b) d.pour_parents = !!b.pour_parents;
+  if ("classes" in b) d.classes = `{${(Array.isArray(b.classes) ? b.classes : []).map(Number).filter(Boolean).join(",")}}`;
+  if ("expire_le" in b) d.expire_le = b.expire_le || null;
+  if (b.fichier === null) Object.assign(d, { fichier: null, fichier_nom: null, fichier_type: null, fichier_taille: null, fichier_jeton: null });
+  else if (b.fichier) {
+    const m = /^data:([\w.+\/-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(b.fichier));
+    if (!m || !PARTAGE_TYPES[m[1]]) fail(400, "Type de fichier non accepté : PDF, photo (JPEG, PNG), Word, Excel ou PowerPoint.");
+    const taille = Math.floor((m[2].length * 3) / 4);
+    if (taille > PARTAGE_MAX) fail(400, "Fichier trop lourd : 3 Mo au maximum.");
+    let nom = String(b.fichier_nom || "document").replace(/[\\/:*?"<>|\r\n]/g, "_").trim().slice(0, 120) || "document";
+    if (!nom.toLowerCase().endsWith("." + PARTAGE_TYPES[m[1]])) nom += "." + PARTAGE_TYPES[m[1]];
+    Object.assign(d, { fichier: m[2], fichier_nom: nom, fichier_type: m[1], fichier_taille: taille, fichier_jeton: crypto.randomBytes(18).toString("base64url") });
+  }
+  return d;
+};
+// insert/update avec le fichier décodé côté base (decode(...,'base64'))
+const ecrireAnnonce = async (id, d) => {
+  const k = Object.keys(d);
+  const val = (c, i) => (c === "fichier" && d.fichier ? `decode($${i},'base64')` : c === "classes" ? `$${i}::int[]` : `$${i}`);
+  const params = k.map((c) => d[c]);
+  if (id == null) return one(`insert into app.annonces (${k.join(",")}) values (${k.map((c, i) => val(c, i + 1)).join(",")}) returning id`, params);
+  if (!k.length) fail(400, "Rien à modifier.");
+  return one(`update app.annonces set ${k.map((c, i) => `${c}=${val(c, i + 1)}`).join(",")}, updated_at=now() where id=$${k.length + 1} returning id`, [...params, id]);
+};
+const nomsClasses = async (rows) => {
+  const ids = [...new Set(rows.flatMap((r) => r.classes || []))];
+  if (!ids.length) return rows;
+  const cl = Object.fromEntries((await q(`select id, nom from app.classes where id = any($1::int[])`, [`{${ids.join(",")}}`])).map((c) => [c.id, c.nom]));
+  return rows.map((r) => ({ ...r, classes_noms: (r.classes || []).map((i) => cl[i]).filter(Boolean) }));
+};
+
+route("GET", "/annonces", async (ctx) => {
+  await schemaAnnonces();
+  const gere = gereAnnonces(ctx.user);
+  const p = [ctx.user.id];
+  const w = gere ? (ctx.query.archives ? "true" : enCours) : `${enCours} and a.pour_personnel = any($2::text[])`;
+  if (!gere) p.push(`{${ciblesDe(ctx.user).join(",")}}`);
+  const rows = await q(`select ${COLS_ANNONCE}, u.prenom || ' ' || u.nom as auteur,
+      exists (select 1 from app.annonces_lectures l where l.annonce_id=a.id and l.utilisateur_id=$1) as lue
+      ${gere ? `, (select count(*)::int from app.annonces_lectures l where l.annonce_id=a.id) as lectures_personnel,
+        (select count(*)::int from app.annonces_lectures_parents l where l.annonce_id=a.id) as lectures_parents` : ""}
+    from app.annonces a left join app.utilisateurs u on u.id=a.auteur_id
+    where ${w} order by a.epinglee desc, a.created_at desc limit 300`, p);
+  return { rows: await nomsClasses(rows), gere };
+});
+route("GET", "/annonces/non-lues", async (ctx) => {
+  await schemaAnnonces();
+  const r = await one(`select count(*)::int as n from app.annonces a where ${enCours} and a.pour_personnel = any($2::text[])
+    and not exists (select 1 from app.annonces_lectures l where l.annonce_id=a.id and l.utilisateur_id=$1)`, [ctx.user.id, `{${ciblesDe(ctx.user).join(",")}}`]);
+  return { n: r?.n || 0 };
+});
+route("POST", "/annonces/:id/lu", async (ctx) => {
+  await schemaAnnonces();
+  await q("insert into app.annonces_lectures (annonce_id, utilisateur_id) select id, $2 from app.annonces where id=$1 on conflict do nothing", [ctx.params.id, ctx.user.id]);
+  return { ok: true };
+});
+route("GET", "/annonces/:id/lecteurs", async (ctx) => {
+  exigeAnnonces(ctx);
+  await schemaAnnonces();
+  const [perso, parents] = await tx([
+    [`select u.prenom || ' ' || u.nom as nom, u.role, l.lu_le from app.annonces_lectures l join app.utilisateurs u on u.id=l.utilisateur_id where l.annonce_id=$1 order by l.lu_le desc`, [ctx.params.id]],
+    [`select e.prenom || ' ' || e.nom as nom, c.nom as classe, l.lu_le from app.annonces_lectures_parents l join app.eleves e on e.id=l.eleve_id
+      left join app.inscriptions i on i.eleve_id=e.id and i.statut='active' and i.annee_id=(select id from app.annees where active)
+      left join app.classes c on c.id=i.classe_id where l.annonce_id=$1 order by l.lu_le desc`, [ctx.params.id]],
+  ]);
+  return { personnel: perso, parents };
+});
+route("POST", "/annonces", async (ctx) => {
+  exigeAnnonces(ctx);
+  await schemaAnnonces();
+  const d = await annonceValide({ titre: "", ...ctx.body });
+  if (!d.pour_personnel && !d.pour_parents) fail(400, "Choisissez qui reçoit l'annonce : le personnel, les parents, ou les deux.");
+  d.auteur_id = ctx.user.id;
+  const r = await ecrireAnnonce(null, d);
+  await q("insert into app.annonces_lectures (annonce_id, utilisateur_id) values ($1,$2) on conflict do nothing", [r.id, ctx.user.id]);
+  await journal(ctx, "creation", "annonce", r.id, { titre: d.titre, personnel: d.pour_personnel, parents: d.pour_parents });
+  return r;
+});
+route("PUT", "/annonces/:id", async (ctx) => {
+  exigeAnnonces(ctx);
+  await schemaAnnonces();
+  const r = await ecrireAnnonce(ctx.params.id, await annonceValide(ctx.body));
+  if (!r) fail(404, "Annonce introuvable.");
+  await journal(ctx, "modification", "annonce", r.id);
+  return r;
+});
+route("DELETE", "/annonces/:id", async (ctx) => {
+  exigeAnnonces(ctx);
+  await schemaAnnonces();
+  const r = await one("delete from app.annonces where id=$1 returning id, titre", [ctx.params.id]);
+  if (!r) fail(404, "Annonce introuvable.");
+  await journal(ctx, "suppression", "annonce", r.id, { titre: r.titre });
+  return { ok: true };
+});
+// Pièce jointe : lien public avec un jeton secret (comme les documents envoyés aux parents)
+route("GET", "/annonces/fichier/:jeton", async (ctx) => {
+  await schemaAnnonces();
+  const r = await one("select fichier_nom as nom, fichier_type as type_mime, encode(fichier,'base64') as b64 from app.annonces where fichier_jeton=$1 and fichier is not null", [ctx.params.jeton]);
+  if (!r) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body style="font-family:system-ui;padding:32px;text-align:center"><h2>Document introuvable</h2><p>Cette pièce jointe a été retirée. Merci de contacter l'école.</p></body>`,
+    { status: 404, headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", ...CORS } });
+  const inline = r.type_mime === "application/pdf" || r.type_mime.startsWith("image/");
+  return new Response(Buffer.from(r.b64, "base64"), { status: 200, headers: {
+    "Content-Type": r.type_mime, "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(r.nom)}`,
+    "Cache-Control": "private, max-age=3600", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "sandbox", "Referrer-Policy": "no-referrer", ...CORS,
+  } });
+}, { public: true });
+// Espace parents : annonces pour toutes les classes ou pour la classe de l'enfant
+const annoncesParent = async (eleveId, classeId) => {
+  await schemaAnnonces();
+  return q(`select ${COLS_ANNONCE}, exists (select 1 from app.annonces_lectures_parents l where l.annonce_id=a.id and l.eleve_id=$1) as lue
+    from app.annonces a where ${enCours} and a.pour_parents and (cardinality(a.classes)=0 or $2::int = any(a.classes))
+    order by a.epinglee desc, a.created_at desc limit 50`, [eleveId, classeId || 0]);
+};
+route("POST", "/parents/annonces/lu", async (ctx) => {
+  const id = await lireParent(ctx.token);
+  await schemaAnnonces();
+  const ids = (Array.isArray(ctx.body.ids) ? ctx.body.ids : []).map(Number).filter(Boolean);
+  if (ids.length) await q("insert into app.annonces_lectures_parents (annonce_id, eleve_id) select x, $2 from unnest($1::int[]) x join app.annonces a on a.id=x and a.pour_parents on conflict do nothing", [`{${ids.join(",")}}`, id]);
+  return { ok: true };
+}, { public: true });
 
 // ── Santé ─────────────────────────────────────────────────────────────────
 route("GET", "/", async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Wallet, BookOpen, CalendarCheck, CalendarClock, Info, LogOut, Plus, Phone, MessageCircle, Lock, ChevronDown, ChevronUp } from "lucide-react";
+import { Wallet, BookOpen, CalendarCheck, CalendarClock, Info, LogOut, Plus, Phone, MessageCircle, Lock, ChevronDown, ChevronUp, Megaphone, Paperclip, Pin, AlertTriangle } from "lucide-react";
 import { fcfa, date, moisLong, libelleLigne, MODES } from "../lib/format";
 import { TableEdt } from "./Emploi";
 
@@ -145,13 +145,37 @@ function Infos({ d }) {
   );
 }
 
-const ONGLETS = [["paiements", "Paiements", Wallet, Paiements], ["notes", "Notes", BookOpen, Notes], ["absences", "Absences", CalendarCheck, Absences], ["emploi", "Emploi du temps", CalendarClock, Emploi], ["infos", "Infos", Info, Infos]];
+// Annonces de l'école : marquées comme lues dès qu'elles sont affichées
+const FICHIERS = /^https?:$/.test(location.protocol) ? "" : "https://ecole-gestion-eta.vercel.app";
+function Annonces({ d, token }) {
+  const rows = d.annonces || [];
+  useEffect(() => {
+    const ids = rows.filter((a) => !a.lue).map((a) => a.id);
+    if (ids.length && token) appel("POST", "/parents/annonces/lu", { ids }, token).catch(() => {});
+  }, [token, rows.length]); // eslint-disable-line
+  if (!rows.length) return <div className="card par-bloc"><p className="muted small">Aucune annonce de l'école pour le moment.</p></div>;
+  return rows.map((a) => (
+    <div key={a.id} className="card par-bloc" style={{ borderLeft: `4px solid ${a.importance === "importante" ? "var(--coral)" : a.epinglee ? "var(--gold)" : "var(--teal)"}` }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+        {!a.lue && <span className="badge teal">Nouveau</span>}
+        {a.epinglee && <span className="badge gold"><Pin size={12} />Épinglée</span>}
+        {a.importance === "importante" && <span className="badge coral"><AlertTriangle size={12} />Important</span>}
+      </div>
+      <h3 style={{ margin: "0 0 4px" }}>{a.titre}</h3>
+      <small className="muted">{date(a.created_at)}</small>
+      {a.contenu && <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6, margin: "10px 0 0" }}>{a.contenu}</p>}
+      {a.fichier_jeton && <a className="btn" style={{ marginTop: 10 }} href={`${FICHIERS}/api/v2/annonces/fichier/${a.fichier_jeton}`} target="_blank" rel="noreferrer"><Paperclip size={16} />{a.fichier_nom}</a>}
+    </div>
+  ));
+}
+
+const ONGLETS = [["annonces", "Annonces", Megaphone, Annonces], ["paiements", "Paiements", Wallet, Paiements], ["notes", "Notes", BookOpen, Notes], ["absences", "Absences", CalendarCheck, Absences], ["emploi", "Emploi du temps", CalendarClock, Emploi], ["infos", "Infos", Info, Infos]];
 
 export default function EspaceParents() {
   const [comptes, setComptes] = useState(lire);
   const [actif, setActif] = useState(0);
   const [ajout, setAjout] = useState(false);
-  const [onglet, setOnglet] = useState("paiements");
+  const [onglet, setOnglet] = useState("annonces");
   const [d, setD] = useState(null), [err, setErr] = useState(null);
   const c = comptes[actif];
   useEffect(() => { document.title = "Espace parents — ESJBM"; }, []);
@@ -193,8 +217,8 @@ export default function EspaceParents() {
             <span className={`avatar ${d.eleve.sexe || ""}`}>{d.eleve.prenom[0]}{d.eleve.nom[0]}</span>
             <div><h2>{d.eleve.prenom} {d.eleve.nom}</h2><span>{d.inscription.classe}{d.inscription.titulaire ? ` · Maître(sse) : ${d.inscription.titulaire}` : ""} · {d.inscription.annee}</span><small>Matricule {d.eleve.matricule}</small></div>
           </section>
-          <nav className="par-onglets">{ONGLETS.map(([k, l, I]) => <button key={k} className={onglet === k ? "on" : ""} onClick={() => setOnglet(k)}><I size={18} /><span>{l}</span></button>)}</nav>
-          <Vue d={d} />
+          <nav className="par-onglets">{ONGLETS.map(([k, l, I]) => { const n = k === "annonces" ? (d.annonces || []).filter((a) => !a.lue).length : 0; return <button key={k} className={onglet === k ? "on" : ""} onClick={() => setOnglet(k)} style={{ position: "relative" }}><I size={18} /><span>{l}{n > 0 ? ` (${n})` : ""}</span></button>; })}</nav>
+          <Vue d={d} token={c.token} />
         </>
       )}
       <p className="xs muted" style={{ textAlign: "center", margin: "24px 0 8px" }}>Logiciel de gestion scolaire · un produit Angy Company</p>

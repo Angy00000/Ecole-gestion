@@ -40,6 +40,7 @@ import Infirmerie from "./pages/Infirmerie";
 import VieScolaire, { VieScolaireImpression } from "./pages/VieScolaire";
 import { RapportImpression as RapportInfirmerie } from "./pages/InfirmerieRapport";
 import Reunions, { ReunionFiche, PvImpression } from "./pages/Reunions";
+import Annonces from "./pages/Annonces";
 
 export default function App() {
   const s = useSession();
@@ -65,6 +66,7 @@ export default function App() {
         <Route path="emploi" element={<Emploi />} />
         <Route path="reunions" element={<Reunions />} />
         <Route path="reunions/:id" element={<ReunionFiche />} />
+        <Route path="annonces" element={<Annonces />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
@@ -95,6 +97,7 @@ export default function App() {
           <Route path="parametres/*" element={<Parametres />} />
           <Route path="reunions" element={<Reunions />} />
           <Route path="reunions/:id" element={<ReunionFiche />} />
+          <Route path="annonces" element={<Annonces />} />
           {s.gardien && <Route path="gardien" element={<Gardien />} />}
           {s.peut("etablissement.ecrire") && <Route path="archives" element={<Archives />} />}
           {(s.peut("finances.lire") || s.peut("finances.encaisser")) && <Route path="paiements" element={<Encaissements />} />}

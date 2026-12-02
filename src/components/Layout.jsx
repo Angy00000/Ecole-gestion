@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
-  GraduationCap, CalendarClock, HandCoins, FileBarChart, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, FileText, Settings, Menu, LogOut, KeyRound, Moon, Sun, Search, CalendarRange, FileStack, ListChecks, ShieldCheck, Sparkles, Archive, Stethoscope, Shield, Landmark, Handshake } from "lucide-react";
+  GraduationCap, CalendarClock, HandCoins, FileBarChart, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, FileText, Settings, Menu, LogOut, KeyRound, Moon, Sun, Search, CalendarRange, FileStack, ListChecks, ShieldCheck, Sparkles, Archive, Stethoscope, Shield, Landmark, Handshake, Megaphone } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../lib/session";
+import { api } from "../lib/api";
 import { ROLES, initiales } from "../lib/format";
 import MotDePasse from "../pages/MotDePasse";
 import SearchPalette from "./SearchPalette";
@@ -36,6 +38,7 @@ const NAV = [
   { to: "/absences", label: "Absences", icon: CalendarCheck, droit: "pedagogie.lire" },
   { to: "/emploi", label: "Emploi du temps", icon: CalendarClock, droit: "pedagogie.lire" },
   { group: "Vie de l'école" },
+  { to: "/annonces", label: "Annonces", icon: Megaphone },
   { to: "/personnel", label: "Personnel", icon: GraduationCap, droit: ["personnel.lire", "enseignants.ecrire"] },
   { to: "/vie-scolaire", label: "Vie scolaire", icon: Shield, droit: "surveillance.lire" },
   { to: "/infirmerie", label: "Infirmerie", icon: Stethoscope, droit: "infirmerie.lire" },
@@ -56,6 +59,7 @@ const NAV_PROF = [
   { to: "/absences", label: "Absences et appel", icon: CalendarCheck },
   { to: "/emploi", label: "Emploi du temps", icon: CalendarClock },
   { group: "L'école" },
+  { to: "/annonces", label: "Annonces", icon: Megaphone },
   { to: "/reunions", label: "Réunions", icon: Handshake },
 ];
 
@@ -78,6 +82,8 @@ export default function Layout() {
   }, []);
 
   const u = s.user;
+  // Nombre d'annonces non lues (pastille dans le menu)
+  const nonLues = useQuery({ queryKey: ["annonces-non-lues"], queryFn: () => api.get("/annonces/non-lues"), refetchInterval: 120e3, staleTime: 60e3 }).data?.n || 0;
   return (
     <div className="shell">
       <aside className={`sidebar ${open ? "open" : ""}`}>
@@ -88,7 +94,7 @@ export default function Layout() {
         <nav className="nav" aria-label="Navigation principale">
           {(s.espaceProf ? NAV_PROF : NAV).filter((n) => (!n.droit || [].concat(n.droit).some((d) => s.peut(d))) && (!n.gardien || s.gardien)).filter((n, i, arr) => !n.group || (arr[i + 1] && !arr[i + 1].group)).map((n, i) => n.group
             ? <div key={i} className="nav-group">{n.group}</div>
-            : <NavLink key={n.to} to={n.to} end={n.end} className={n.soon ? "soon" : undefined}><n.icon size={19} />{n.to === "/classes" && !s.peut("finances.lire") ? "Classes" : n.label}</NavLink>)}
+            : <NavLink key={n.to} to={n.to} end={n.end} className={n.soon ? "soon" : undefined}><n.icon size={19} />{n.to === "/classes" && !s.peut("finances.lire") ? "Classes" : n.label}{n.to === "/annonces" && nonLues > 0 && <span className="badge coral" style={{ marginLeft: "auto", padding: "0 8px" }}>{nonLues}</span>}</NavLink>)}
         </nav>
         <div className="side-user">
           <span className="avatar round gold">{initiales(u?.prenom, u?.nom)}</span>
