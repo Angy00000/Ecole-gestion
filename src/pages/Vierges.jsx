@@ -211,6 +211,7 @@ function Certificat({ etab, annee }) {
         <div className="d-box v-box">
           <Row><C l="L'élève" /></Row>
           <Row><C l="Né(e) le" /><C l="à" w={1.4} /></Row>
+          <Row><C l="Fils / Fille de" /><C l="et de" /></Row>
           <Row><C l="Matricule" /></Row>
         </div>
         <p>est régulièrement inscrit(e) dans notre établissement en classe de ……………………… pour l'année scolaire <strong>{annee}</strong>.</p>

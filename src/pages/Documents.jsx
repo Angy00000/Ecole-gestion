@@ -94,6 +94,7 @@ function Certificat({ e, ins, etab }) {
         <div className="d-box">
           <p>L'élève <strong>{e.prenom} {e.nom}</strong></p>
           <p>{ne(e) === "née" ? "Née" : "Né"} le <strong>{e.date_naissance ? dateLongue(e.date_naissance) : "……………………"}</strong> à <strong>{e.lieu_naissance || "……………………"}</strong></p>
+          <p>{e.sexe === "F" ? "Fille" : "Fils"} de <strong>{[e.pere_prenom, e.pere_nom].filter(Boolean).join(" ") || "……………………"}</strong> et de <strong>{[e.mere_prenom, e.mere_nom].filter(Boolean).join(" ") || "……………………"}</strong></p>
           <p>Matricule <strong>{e.matricule}</strong></p>
         </div>
         <p>est régulièrement inscrit{e.sexe === "F" ? "e" : ""} dans notre établissement en classe de <strong>{ins.classe}</strong> pour l'année scolaire <strong>{ins.annee}</strong>.</p>
