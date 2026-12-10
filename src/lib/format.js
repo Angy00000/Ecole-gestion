@@ -88,13 +88,13 @@ export const telWa = (t) => {
   return d;
 };
 // Ordinateur (Windows, Mac, Linux) : pas d'application WhatsApp. Un téléphone ou une tablette en a une.
-const estOrdinateur = () => typeof navigator !== "undefined" && !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || "");
+export const estOrdinateur = () => typeof navigator !== "undefined" && !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || "") && !(navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent || ""));
 // Lien WhatsApp qui s'ouvre partout. Sur ordinateur avec un numéro connu : WhatsApp Web ouvre la discussion directement
 // (les liens wa.me tentent d'abord l'application de bureau, souvent absente, et « n'ouvrent rien »). Sur mobile : wa.me ouvre l'appli.
 export const lienWhatsApp = (telephone, texte) => {
   const tel = telephone ? telWa(telephone) : "";
   const t = texte ? encodeURIComponent(texte) : "";
-  if (tel && estOrdinateur()) return `https://web.whatsapp.com/send?phone=${tel}${t ? `&text=${t}` : ""}`;
+  if (estOrdinateur()) return tel ? `https://web.whatsapp.com/send?phone=${tel}${t ? `&text=${t}` : ""}` : `https://web.whatsapp.com/${t ? `send?text=${t}` : ""}`;
   return `https://wa.me/${tel}${t ? `?text=${t}` : ""}`;
 };
 const MOIS_ABR = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
