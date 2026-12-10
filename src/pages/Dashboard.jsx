@@ -9,6 +9,7 @@ import { useSession } from "../lib/session";
 import { fcfa, date, initiales, nombre, CYCLES } from "../lib/format";
 import { Spinner, ErrorBox, Empty } from "../components/ui";
 import { Ring, Donut, ClassBars, AreaChart } from "../components/charts";
+import MiseEnRoute from "../components/MiseEnRoute";
 
 const TYPES = { inscription: "Inscription", uniforme: "Uniforme", mensualite: "Mensualité", cantine: "Cantine", fournitures: "Fournitures", cours_vacances: "Cours de vacances", autre: "Autre" };
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
@@ -61,6 +62,7 @@ export default function Dashboard() {
   const rappel = s.peut("etablissement.ecrire") && (!derniere || Date.now() - new Date(derniere) > 7 * 864e5);
   return (
     <div className="dash" style={{ marginTop: 14 }}>
+      <MiseEnRoute />
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
       {data.documents?.conformite && <Conformite c={data.documents.conformite} />}
       {data.documents?.echeances?.length > 0 && (

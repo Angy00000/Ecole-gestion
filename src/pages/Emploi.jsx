@@ -3,10 +3,11 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import Partager from "../components/Partager";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Printer, CalendarClock, Trash2, Download } from "lucide-react";
+import { Plus, Printer, CalendarClock, Trash2, Download, Upload } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { JOURS } from "../lib/format";
+import ImportEdt from "../components/ImportEdt";
 import { Modal, Field, Input, Select, Spinner, ErrorBox, Empty, PageHead, useToast } from "../components/ui";
 
 const TEINTES = ["#1f7a8c", "#d9a21f", "#e0673f", "#3b82c4", "#d9577f", "#22976b", "#8b6fd6", "#5a8f9c"];
@@ -161,6 +162,7 @@ export default function Emploi() {
   const qc = useQueryClient();
   const toast = useToast();
   const [imp, setImp] = useState(false);
+  const [importer2, setImporter2] = useState(false);
   const importer = async () => {
     if (!window.confirm("Remplacer les emplois du temps et les matières de PS, MS, GS, CI, CP, CE1, CE2, CM1, CM2 par les emplois du temps officiels ? (les matières qui ont déjà des notes sont gardées)")) return;
     setImp(true);
@@ -197,6 +199,7 @@ export default function Emploi() {
       <PageHead title="Emploi du temps" sub={classe ? `${classe.nom}${classe.titulaire ? ` · titulaire ${classe.titulaire}` : ""} · Année scolaire ${s.annee?.libelle || ""}` : ""}>
         <button className="btn" onClick={() => nav("/emploi/imprimer")}><Printer size={17} /><span className="hide-m">Toutes les classes</span></button>
         {classe && <button className="btn" onClick={() => nav(`/emploi/imprimer?classe=${classe.id}`)}><Printer size={17} />Voir et imprimer</button>}
+        {peut && classes.data?.length > 0 && <button className="btn" onClick={() => setImporter2(true)}><Upload size={17} />Importer<span className="hide-m"> (Excel, photo, PDF…)</span></button>}
         {peut && classe && <button className="btn primary" onClick={() => setEdit({})}><Plus size={17} />Ajouter un créneau</button>}
       </PageHead>
       {classes.data && <div className="class-tabs">{classes.data.map((c) => <button key={c.id} className={`class-tab ${c.id === classe?.id ? "on" : ""}`} onClick={() => setClasseId(c.id)}>{c.nom}</button>)}</div>}
@@ -209,11 +212,12 @@ export default function Emploi() {
         </div>
         <div className="card edt-card">
           <TableEdt data={data || []} couleurs={couleurs} peut={peut} onEdit={setEdit} />
-          {!data?.length && <p className="muted small" style={{ padding: "0 22px 18px" }}>{peut ? "Double-cliquez sur une case ou utilisez « Ajouter un créneau » pour construire l'emploi du temps." : "Aucun créneau pour cette classe."}</p>}
+          {!data?.length && <p className="muted small" style={{ padding: "0 22px 18px" }}>{peut ? "Double-cliquez sur une case ou utilisez « Ajouter un créneau », ou « Importer » pour reprendre un emploi du temps existant (Excel, Word, PDF ou photo)." : "Aucun créneau pour cette classe."}</p>}
         </div>
         </div>
       )}
       {edit && classe && <Creneau c={edit} classe={classe} onClose={() => setEdit(null)} />}
+      {importer2 && <ImportEdt classes={classes.data} classeActuelle={classe} nomEcole={s.etablissement?.nom} onClose={() => setImporter2(false)} />}
     </div>
   );
 }

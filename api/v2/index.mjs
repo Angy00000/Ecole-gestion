@@ -3228,6 +3228,204 @@ route("DELETE", "/emploi/:id", async (ctx) => {
   return { ok: true };
 });
 
+// Lecture d'un emploi du temps en photo, PDF ou tableau difficile, par l'assistant (Claude).
+// Rien n'est enregistré ici : le résultat est vérifié et corrigé par l'administrateur avant « /emploi/enregistrer ».
+const HEURE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const heureNette = (h) => { const m = String(h ?? "").trim().match(/^(\d{1,2})\s*[h:.]\s*(\d{2})?$/i); return m && Number(m[1]) < 24 ? `${m[1].padStart(2, "0")}:${m[2] || "00"}` : null; };
+const PROMPT_EDT = (classes, matieres, enseignants) => `Tu lis l'emploi du temps d'une école (Sénégal, langue française) sur le document joint.
+Recopie FIDÈLEMENT chaque créneau, case par case. N'invente rien : une case vide reste absente.
+Règles :
+- jour : 1=lundi, 2=mardi, 3=mercredi, 4=jeudi, 5=vendredi, 6=samedi.
+- heures au format HH:MM sur 24 h (8h30 → 08:30 ; « 3h » l'après-midi → 15:00).
+- Une case fusionnée sur plusieurs lignes d'horaires = un seul créneau de l'heure de début de la première ligne à l'heure de fin de la dernière.
+- Une case fusionnée sur plusieurs jours = un créneau identique pour chacun de ces jours.
+- Ligne « Récréation » ou « Pause » identique sur tous les jours : ne pas la recopier (elle est ajoutée automatiquement).
+- matiere : le texte principal de la case tel qu'il est écrit (ex. « Activités numériques – 45 min », « EPS », « Accueil »).
+- enseignant et salle : seulement s'ils sont écrits dans la case ou dans la colonne prévue, sinon "".
+- S'il y a plusieurs emplois du temps (plusieurs classes), fais une entrée par classe avec son nom tel qu'écrit.
+- doute : true si la case est mal lisible, coupée, raturée ou si tu n'es pas sûr de l'heure ou du texte.
+- Avant de répondre, relis le document ligne par ligne et vérifie que chaque case a été recopiée une fois, au bon jour et à la bonne heure.
+Pour t'aider à reconnaître l'écriture (ne remplace pas ce qui est écrit par ces noms s'ils diffèrent vraiment) :
+classes de l'école : ${classes.join(", ") || "—"}
+matières connues : ${matieres.join(", ") || "—"}
+enseignants : ${enseignants.join(", ") || "—"}
+Réponds UNIQUEMENT avec ce JSON, sans texte autour :
+{"classes":[{"nom":"CM1","creneaux":[{"jour":1,"heure_debut":"08:00","heure_fin":"09:00","matiere":"Mathématiques","enseignant":"","salle":"","doute":false}]}],"remarques":"ce qui était illisible ou incertain, en une phrase, sinon vide"}`;
+route("POST", "/emploi/lire", async (ctx) => {
+  exige(ctx, "classes.ecrire");
+  const cle = process.env.ANTHROPIC_API_KEY;
+  if (!cle) fail(503, "La lecture des photos et des PDF n'est pas encore activée. Utilisez le modèle Excel, ou prévenez Angy Company.");
+  const { images, pdf, texte } = ctx.body || {};
+  const contenu = [];
+  const data = (u) => { const m = String(u || "").match(/^data:([\w/+.-]+);base64,(.+)$/); return m ? { type: m[1], data: m[2] } : null; };
+  for (const u of (Array.isArray(images) ? images : []).slice(0, 6)) {
+    const d = data(u);
+    if (!d || !/^image\/(jpeg|png|webp|gif)$/.test(d.type)) fail(400, "Format d'image non pris en charge : utilisez JPEG ou PNG.");
+    contenu.push({ type: "image", source: { type: "base64", media_type: d.type, data: d.data } });
+  }
+  if (pdf) {
+    const d = data(pdf);
+    if (!d || d.type !== "application/pdf") fail(400, "Fichier PDF illisible.");
+    contenu.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.data } });
+  }
+  if (texte) contenu.push({ type: "text", text: `Tableau extrait du fichier (colonnes séparées par « | ») :\n${String(texte).slice(0, 60000)}` });
+  if (!contenu.length) fail(400, "Aucun document à lire.");
+  const annee = await anneeCourante();
+  const [cls, mats, ens] = await tx([
+    ["select nom from app.classes where annee_id=$1 order by nom", [annee]],
+    ["select distinct m.nom from app.matieres m join app.classes c on c.id=m.classe_id where c.annee_id=$1 order by 1", [annee]],
+    ["select prenom || ' ' || nom as n from app.enseignants where statut='actif' order by nom", []],
+  ]);
+  contenu.push({ type: "text", text: PROMPT_EDT(cls.map((x) => x.nom), mats.map((x) => x.nom).slice(0, 150), ens.map((x) => x.n).slice(0, 150)) });
+  let r;
+  try {
+    r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST", signal: AbortSignal.timeout(55000),
+      headers: { "content-type": "application/json", "x-api-key": cle, "anthropic-version": "2023-06-01" },
+      body: JSON.stringify({ model: process.env.EDT_IA_MODELE || "claude-sonnet-5-5", max_tokens: 16000, temperature: 0, messages: [{ role: "user", content: contenu }] }),
+    });
+  } catch { fail(504, "La lecture a pris trop de temps. Réessayez, ou envoyez une photo par classe."); }
+  const out = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("emploi/lire", r.status, JSON.stringify(out).slice(0, 500)); fail(502, "Le service de lecture n'a pas répondu correctement. Réessayez dans un instant."); }
+  const brut = (out.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+  let res;
+  try { res = JSON.parse(brut.slice(brut.indexOf("{"), brut.lastIndexOf("}") + 1)); } catch { fail(422, "Le document n'a pas pu être lu comme un emploi du temps. Essayez une photo plus nette, prise bien en face."); }
+  const classes = (Array.isArray(res.classes) ? res.classes : []).map((c) => ({
+    nom: c?.nom ? String(c.nom).slice(0, 60) : null,
+    creneaux: (Array.isArray(c?.creneaux) ? c.creneaux : []).map((x) => ({
+      jour: Number(x?.jour), heure_debut: heureNette(x?.heure_debut), heure_fin: heureNette(x?.heure_fin),
+      matiere: String(x?.matiere ?? "").trim().slice(0, 200), enseignant: String(x?.enseignant ?? "").trim().slice(0, 100),
+      salle: String(x?.salle ?? "").trim().slice(0, 50), doute: !!x?.doute,
+    })).filter((x) => x.jour >= 1 && x.jour <= 6 && x.heure_debut && x.heure_fin && x.matiere),
+  })).filter((c) => c.creneaux.length);
+  if (!classes.length) fail(422, "Aucun créneau trouvé sur ce document. Vérifiez que la photo montre bien tout le tableau, nette et prise en face.");
+  return { classes, remarques: String(res.remarques || "").slice(0, 500) };
+});
+
+// Enregistrement d'un emploi du temps importé (après vérification) pour une classe, en une seule fois.
+route("POST", "/emploi/enregistrer", async (ctx) => {
+  exige(ctx, "classes.ecrire");
+  const { classe_id, mode, creneaux } = ctx.body || {};
+  const classe = await one("select id, nom, bareme from app.classes where id=$1", [classe_id]);
+  if (!classe) fail(404, "Classe introuvable.");
+  if (!Array.isArray(creneaux) || !creneaux.length) fail(400, "Aucun créneau à enregistrer.");
+  if (creneaux.length > 300) fail(400, "Trop de créneaux pour une seule classe.");
+  const remplacer = mode !== "ajouter";
+  const mats = await q("select id, nom from app.matieres where classe_id=$1", [classe.id]);
+  const idsMat = new Set(mats.map((m) => m.id));
+  const parNom = Object.fromEntries(mats.map((m) => [m.nom.trim().toLowerCase(), m.id]));
+  const lignes = creneaux.map((c, i) => {
+    const l = `Ligne ${i + 1}`;
+    const jour = Number(c.jour);
+    if (!(jour >= 1 && jour <= 6)) fail(400, `${l} : jour invalide.`);
+    if (!HEURE.test(c.heure_debut || "") || !HEURE.test(c.heure_fin || "")) fail(400, `${l} : heure invalide (format 08:30).`);
+    if (c.heure_fin <= c.heure_debut) fail(400, `${l} : l'heure de fin doit être après l'heure de début.`);
+    const matiere_id = c.matiere_id ? Number(c.matiere_id) : null;
+    if (matiere_id && !idsMat.has(matiere_id)) fail(400, `${l} : cette matière n'appartient pas à la classe ${classe.nom}.`);
+    const nouvelle = !matiere_id && c.matiere_nouvelle ? String(c.matiere_nouvelle).trim().slice(0, 100) : null;
+    const libelle = c.libelle ? String(c.libelle).trim().slice(0, 200) : null;
+    if (!matiere_id && !nouvelle && !libelle) fail(400, `${l} : indiquez la matière ou l'activité.`);
+    return { jour, heure_debut: c.heure_debut, heure_fin: c.heure_fin, matiere_id, nouvelle, libelle, enseignant_id: c.enseignant_id ? Number(c.enseignant_id) : null, salle: c.salle ? String(c.salle).trim().slice(0, 50) : null };
+  });
+  // Un enseignant ne peut pas être à deux endroits en même temps : dans l'import lui-même et avec les autres classes.
+  const ens = [...new Set(lignes.map((x) => x.enseignant_id).filter(Boolean))];
+  if (ens.length) {
+    const connus = await q("select id from app.enseignants where id = any($1::int[])", [`{${ens.join(",")}}`]);
+    if (connus.length !== ens.length) fail(400, "Un des enseignants choisis n'existe plus.");
+    const chevauche = (a, b) => a.heure_debut < b.heure_fin && b.heure_debut < a.heure_fin;
+    for (let i = 0; i < lignes.length; i++) for (let j = i + 1; j < lignes.length; j++) {
+      const a = lignes[i], b = lignes[j];
+      if (a.enseignant_id && a.enseignant_id === b.enseignant_id && a.jour === b.jour && chevauche(a, b)) fail(400, `Lignes ${i + 1} et ${j + 1} : le même enseignant a deux cours en même temps.`);
+    }
+    const annee = await anneeCourante();
+    const autres = await q(`select t.enseignant_id, t.jour, to_char(t.heure_debut,'HH24:MI') as heure_debut, to_char(t.heure_fin,'HH24:MI') as heure_fin, c.nom as classe,
+        e.prenom || ' ' || e.nom as enseignant
+      from app.emploi_temps t join app.classes c on c.id=t.classe_id join app.enseignants e on e.id=t.enseignant_id
+      where c.annee_id=$1 and t.enseignant_id = any($2::int[])${remplacer ? " and t.classe_id <> $3" : ""}`, remplacer ? [annee, `{${ens.join(",")}}`, classe.id] : [annee, `{${ens.join(",")}}`]);
+    const pb = [];
+    lignes.forEach((a, i) => { const o = autres.find((b) => b.enseignant_id === a.enseignant_id && b.jour === a.jour && chevauche(a, b)); if (o) pb.push(`ligne ${i + 1} : ${o.enseignant} a déjà cours en ${o.classe} (${o.heure_debut}–${o.heure_fin})`); });
+    if (pb.length) fail(400, `Conflit d'enseignant — ${pb.slice(0, 4).join(" ; ")}${pb.length > 4 ? ` ; et ${pb.length - 4} autre(s)` : ""}.`);
+  }
+  // Nouvelles matières (une seule fois chacune, ou reprise d'une matière du même nom).
+  let creees = 0;
+  for (const x of lignes) {
+    if (!x.nouvelle) continue;
+    const k = x.nouvelle.toLowerCase();
+    if (!parNom[k]) { parNom[k] = (await one("insert into app.matieres (classe_id, nom, coefficient, bareme, ordre) values ($1,$2,1,$3,(select coalesce(max(ordre),0)+1 from app.matieres where classe_id=$1)) returning id", [classe.id, x.nouvelle, classe.bareme || 10])).id; creees++; }
+    x.matiere_id = parNom[k];
+  }
+  const ops = remplacer ? [["delete from app.emploi_temps where classe_id=$1", [classe.id]]] : [];
+  for (let k = 0; k < lignes.length; k += 40) {
+    const p = [classe.id];
+    const vals = lignes.slice(k, k + 40).map((x) => {
+      p.push(x.jour, x.heure_debut, x.heure_fin, x.matiere_id, x.libelle, x.enseignant_id, x.salle);
+      const b = p.length;
+      return `($1,$${b - 6}::int,$${b - 5}::time,$${b - 4}::time,$${b - 3}::int,$${b - 2},$${b - 1}::int,$${b})`;
+    });
+    ops.push([`insert into app.emploi_temps (classe_id, jour, heure_debut, heure_fin, matiere_id, libelle, enseignant_id, salle) values ${vals.join(",")}`, p]);
+  }
+  await tx(ops);
+  await journal(ctx, "import", "emploi_temps", classe.id, { classe: classe.nom, creneaux: lignes.length, matieres: creees, mode: remplacer ? "remplacer" : "ajouter" });
+  return { ok: true, creneaux: lignes.length, matieres: creees };
+});
+
+// ── Guide de mise en route : les étapes pour que l'école soit prête, cochées toutes seules quand elles sont faites ──
+route("GET", "/mise-en-route", async (ctx) => {
+  if (!peut(ctx.user, "etablissement.ecrire")) return { etapes: [], oublis: [] };
+  const [[r]] = await tx([[`select
+      (select nullif(trim(coalesce(adresse, '')), '') is not null and nullif(trim(coalesce(telephones, '')), '') is not null from app.etablissement where id = 1) as infos,
+      (select logo is not null and logo <> '' from app.etablissement where id = 1) as logo,
+      exists (select 1 from app.annees where active) as annee,
+      exists (select 1 from app.classes c join app.annees a on a.id = c.annee_id and a.active) as classes,
+      exists (select 1 from app.enseignants) as personnel,
+      exists (select 1 from app.matieres m join app.classes c on c.id = m.classe_id join app.annees a on a.id = c.annee_id and a.active) as matieres,
+      exists (select 1 from app.inscriptions i join app.annees a on a.id = i.annee_id and a.active) as eleves,
+      exists (select 1 from app.emploi_temps t join app.classes c on c.id = t.classe_id join app.annees a on a.id = c.annee_id and a.active) as emploi,
+      (select count(*) > 1 from app.utilisateurs where actif) as equipe`]]);
+  const E = (id, titre, texte, lien, bouton) => ({ id, titre, texte, lien, bouton, fait: !!r?.[id] });
+  // Oublis : ce qui manque encore une fois l'école en route (rappelé tant que ce n'est pas complété).
+  const [[o]] = await tx([[`with an as (select id from app.annees where active limit 1),
+      cl as (select c.* from app.classes c join an on an.id = c.annee_id),
+      el as (select e.* from app.eleves e join app.inscriptions i on i.eleve_id = e.id join an on an.id = i.annee_id where e.statut = 'actif')
+    select
+      (select array_to_string(array[case when nullif(trim(coalesce(ninea, '')), '') is null then 'NINEA' end,
+              case when nullif(trim(coalesce(email, '')), '') is null then 'email' end,
+              case when nullif(trim(coalesce(directeur, '')), '') is null then 'nom du directeur' end], '|') from app.etablissement where id = 1) as ecole,
+      (select string_agg(nom, '|' order by ordre, nom) from cl where cycle <> 'garderie' and not exists (select 1 from app.matieres m where m.classe_id = cl.id)) as sans_matieres,
+      (select string_agg(nom, '|' order by ordre, nom) from cl where coalesce(mensualite, 0) = 0) as sans_mensualite,
+      (select string_agg(nom, '|' order by ordre, nom) from cl where titulaire_id is null and cycle <> 'garderie') as sans_titulaire,
+      (select string_agg(nom, '|' order by ordre, nom) from cl where exists (select 1 from app.emploi_temps t join cl c2 on c2.id = t.classe_id)
+          and not exists (select 1 from app.emploi_temps t where t.classe_id = cl.id)) as sans_emploi,
+      (select count(*) from el where nullif(trim(coalesce(pere_telephone, '')), '') is null and nullif(trim(coalesce(mere_telephone, '')), '') is null
+          and nullif(trim(coalesce(tuteur_telephone, '')), '') is null) as eleves_sans_contact,
+      (select count(*) from el where date_naissance is null) as eleves_sans_naissance,
+      (select count(*) from app.enseignants where statut = 'actif' and nullif(trim(coalesce(telephone, '')), '') is null) as personnel_sans_telephone`]]);
+  for (const k of ["ecole", "sans_matieres", "sans_mensualite", "sans_titulaire", "sans_emploi"]) o[k] = o?.[k] ? String(o[k]).split("|").filter(Boolean) : [];
+  const liste = (a) => (a.length > 4 ? `${a.slice(0, 4).join(", ")} et ${a.length - 4} autre${a.length > 5 ? "s" : ""}` : a.join(", "));
+  const nb = (n, un, plusieurs) => `${n} ${Number(n) > 1 ? plusieurs : un}`;
+  const oublis = [];
+  if (o?.ecole?.length) oublis.push({ id: "ecole", titre: `Informations de l'école : ${o.ecole.join(", ")}`, texte: "Elles apparaissent sur les reçus, les bulletins et les certificats.", lien: "/parametres/etablissement", bouton: "Compléter" });
+  if (o?.sans_matieres?.length) oublis.push({ id: "matieres", titre: `${nb(o.sans_matieres.length, "classe", "classes")} sans matières : ${liste(o.sans_matieres)}`, texte: "Sans matières, pas de notes ni de bulletins pour ces classes.", lien: "/classes", bouton: "Ajouter les matières" });
+  if (o?.sans_mensualite?.length) oublis.push({ id: "mensualite", titre: `${nb(o.sans_mensualite.length, "classe", "classes")} sans mensualité : ${liste(o.sans_mensualite)}`, texte: "Les factures et les impayés de ces classes seront à zéro.", lien: "/classes", bouton: "Fixer les tarifs" });
+  if (o?.sans_titulaire?.length) oublis.push({ id: "titulaire", titre: `${nb(o.sans_titulaire.length, "classe", "classes")} sans enseignant titulaire : ${liste(o.sans_titulaire)}`, texte: "Le titulaire apparaît sur les bulletins et peut faire l'appel de sa classe.", lien: "/classes", bouton: "Choisir les titulaires" });
+  if (o?.sans_emploi?.length) oublis.push({ id: "emploi", titre: `${nb(o.sans_emploi.length, "classe", "classes")} sans emploi du temps : ${liste(o.sans_emploi)}`, texte: "Les parents et les enseignants de ces classes ne voient aucun horaire.", lien: "/emploi", bouton: "Compléter" });
+  if (Number(o?.eleves_sans_contact)) oublis.push({ id: "contacts", titre: `${nb(o.eleves_sans_contact, "élève", "élèves")} sans aucun téléphone de parent`, texte: "Impossible de prévenir la famille en cas d'absence ou de retard de paiement.", lien: "/eleves", bouton: "Voir les élèves" });
+  if (Number(o?.eleves_sans_naissance)) oublis.push({ id: "naissance", titre: `${nb(o.eleves_sans_naissance, "élève", "élèves")} sans date de naissance`, texte: "Elle est nécessaire pour les certificats de scolarité et les listes officielles.", lien: "/eleves", bouton: "Voir les élèves" });
+  if (Number(o?.personnel_sans_telephone)) oublis.push({ id: "personnel", titre: `${nb(o.personnel_sans_telephone, "membre du personnel", "membres du personnel")} sans téléphone`, texte: "Utile pour joindre rapidement l'équipe.", lien: "/personnel", bouton: "Compléter" });
+  return { oublis, etapes: [
+    E("infos", "Les informations de l'école", "Adresse, téléphones, email, NINEA… Elles apparaissent sur les reçus, les bulletins et les certificats.", "/parametres/etablissement", "Compléter"),
+    E("logo", "Le logo de l'école", "Il s'affiche dans le logiciel et sur tous les documents imprimés.", "/parametres/etablissement", "Ajouter le logo"),
+    E("annee", "L'année scolaire", "Créez l'année en cours (ex. 2026-2027) avec ses dates de rentrée et de fin.", "/parametres/annees", "Créer l'année"),
+    E("classes", "Les classes et leurs tarifs", "Chaque classe avec ses frais d'inscription et sa mensualité.", "/classes", "Créer les classes"),
+    E("personnel", "Le personnel", "Enseignants et autres membres de l'équipe, avec leurs salaires si vous le souhaitez.", "/personnel", "Ajouter le personnel"),
+    E("matieres", "Les matières et coefficients", "Dans « Classes et tarifs », bouton Matières de chaque classe : les matières notées et leurs coefficients, pour les bulletins.", "/classes", "Ajouter les matières"),
+    E("eleves", "Les élèves", "Inscrivez chaque élève dans sa classe, avec les contacts des parents.", "/eleves", "Inscrire les élèves"),
+    E("emploi", "L'emploi du temps", "Saisissez-le, ou importez-le depuis Excel, Word, un PDF ou une photo.", "/emploi", "Faire l'emploi du temps"),
+    E("equipe", "Les comptes de l'équipe", "Un compte pour la secrétaire, le comptable ou les enseignants, chacun avec ses droits.", "/parametres/utilisateurs", "Créer les comptes"),
+  ] };
+});
+
+
 // ── Utilisateurs (admin) ──────────────────────────────────────────────────
 route("GET", "/droits", async (ctx) => {
   exige(ctx, "utilisateurs");
