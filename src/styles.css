@@ -1611,3 +1611,51 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 .b-compos td.b-dom { text-align: left; font-weight: 400; }
 .b-compos tr.b-tot td { background: #eef3f4; font-weight: 700; text-transform: uppercase; font-size: 10.5px; }
 .b-compos tr.b-tot td:first-child { text-align: left; }
+
+/* ── Import d'emploi du temps ── */
+.imp-choix { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.imp-carte { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 18px; border: 1.5px dashed var(--line); border-radius: 16px; background: var(--surface); color: inherit; cursor: pointer; font: inherit; transition: border-color 0.15s, background 0.15s; }
+.imp-carte:hover { border-color: var(--teal); background: var(--teal-50); }
+.imp-carte svg { color: var(--teal); }
+.imp-carte span { font-size: 13px; color: var(--muted); }
+.imp-info { padding: 12px 14px; border-radius: 12px; background: var(--gold-50); color: var(--gold-ink); font-size: 13px; }
+.imp-pastille { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: var(--gold-50); border: 2px solid var(--amber, #f2c14e); vertical-align: -1px; }
+.imp-apercus { display: flex; gap: 10px; overflow-x: auto; margin-top: 10px; }
+.imp-apercus img { max-height: 320px; max-width: 100%; border-radius: 10px; border: 1px solid var(--line); }
+.imp-bloc { padding: 0; overflow: hidden; }
+.imp-bloc.off { opacity: 0.55; }
+.imp-bloc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.imp-bloc-head .badge { display: inline-flex; align-items: center; gap: 4px; }
+.imp-table td { padding: 6px 8px; vertical-align: top; }
+.imp-table th { padding: 8px; }
+.imp-table .select, .imp-table .input { height: 36px; font-size: 13px; min-width: 0; }
+.imp-table td:nth-child(1) .select { width: 110px; }
+.imp-table td:nth-child(2) .input, .imp-table td:nth-child(3) .input { width: 96px; }
+.imp-table td:nth-child(4) { min-width: 210px; }
+.imp-table td:nth-child(4) .input { margin-top: 4px; }
+.imp-table td:nth-child(5) { min-width: 170px; }
+.imp-table tr.a-voir td { background: var(--gold-50); }
+.imp-table tr.a-voir td:first-child { box-shadow: inset 3px 0 0 var(--amber, #f2c14e); }
+.imp-lu { display: block; font-size: 11.5px; margin-top: 3px; line-height: 1.3; }
+.imp-lu.warn { color: var(--gold-ink); }
+.modal.wide:has(.imp-table) { max-width: 1120px; }
+.imp-table td:nth-child(6) .input { width: 70px; }
+
+/* ── Guide de mise en route (tableau de bord) ── */
+.mer { padding: 0; overflow: hidden; }
+.mer-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; }
+.mer-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--teal-50); color: var(--teal); flex: none; }
+.mer-barre { height: 6px; border-radius: 99px; background: var(--line); margin-top: 8px; max-width: 360px; overflow: hidden; }
+.mer-barre span { display: block; height: 100%; background: var(--teal); border-radius: 99px; transition: width 0.3s; }
+.mer-liste { list-style: none; margin: 0; padding: 0 0 6px; border-top: 1px solid var(--line); }
+.mer-liste li { display: flex; align-items: center; gap: 12px; padding: 11px 18px; }
+.mer-liste li + li { border-top: 1px solid var(--line); }
+.mer-liste li.suivante { background: var(--teal-50); }
+.mer-num { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 13px; font-weight: 700; border: 1.5px solid var(--line); color: var(--muted); }
+.mer-liste li.suivante .mer-num { border-color: var(--teal); color: var(--teal); }
+.mer-liste li.fait .mer-num { border: 0; color: var(--green, #16a34a); }
+.mer-liste li.fait .mer-titre { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+.mer-titre { font-weight: 600; }
+@media (max-width: 600px) { .mer-liste li { flex-wrap: wrap; } .mer-liste li > div { flex-basis: calc(100% - 38px) !important; } .mer-liste li .btn { margin-left: 38px; } .demo-bandeau { flex-wrap: wrap; } .demo-bandeau > span { flex-basis: calc(100% - 30px) !important; } .demo-bandeau .btn { margin-left: 30px; } }
+.mer-sous { padding: 10px 18px 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--line); }
+.mer-liste li.oubli .mer-num { border: 0; color: #d97706; }
