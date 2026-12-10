@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { date, dateLongue, today, initiales, telWa } from "../lib/format";
+import { date, dateLongue, today, initiales, lienWhatsApp } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast, Periode, periodes } from "../components/ui";
 import { ChoixEleve } from "./Infirmerie";
 import Partager from "../components/Partager";
@@ -23,7 +23,7 @@ const MOTIFS_DISC = ["Bavardage / perturbation", "Retards répétés", "Absence 
   "Tenue non conforme", "Téléphone en classe", "Travail non fait", "Bon comportement"];
 const MOTIFS_SORTIE = ["Rendez-vous médical", "Malade", "Raison familiale", "Décès / cérémonie", "Convocation administrative", "Autre"];
 const DiscBadge = ({ type }) => <span className={`badge ${TYPES_DISC[type]?.b || ""}`}>{TYPES_DISC[type]?.l || type}</span>;
-const wa = (tel, msg) => `https://wa.me/${telWa(tel)}?text=${encodeURIComponent(msg)}`;
+const wa = (tel, msg) => lienWhatsApp(tel, msg);
 const EleveCell = ({ r }) => (
   <><Link to={`/eleves/${r.eleve_id}`}><strong>{r.nom} {r.prenom}</strong></Link><div className="xs muted">{r.classe || r.matricule}</div></>
 );

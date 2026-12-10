@@ -87,6 +87,16 @@ export const telWa = (t) => {
   if (/^(33|212)0/.test(d)) d = d.replace(/^(33|212)0/, "$1"); // +33 (0)6…, +212 (0)6… : sans le 0 national
   return d;
 };
+// Ordinateur (Windows, Mac, Linux) : pas d'application WhatsApp. Un téléphone ou une tablette en a une.
+const estOrdinateur = () => typeof navigator !== "undefined" && !/Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || "");
+// Lien WhatsApp qui s'ouvre partout. Sur ordinateur avec un numéro connu : WhatsApp Web ouvre la discussion directement
+// (les liens wa.me tentent d'abord l'application de bureau, souvent absente, et « n'ouvrent rien »). Sur mobile : wa.me ouvre l'appli.
+export const lienWhatsApp = (telephone, texte) => {
+  const tel = telephone ? telWa(telephone) : "";
+  const t = texte ? encodeURIComponent(texte) : "";
+  if (tel && estOrdinateur()) return `https://web.whatsapp.com/send?phone=${tel}${t ? `&text=${t}` : ""}`;
+  return `https://wa.me/${tel}${t ? `?text=${t}` : ""}`;
+};
 const MOIS_ABR = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
 export const moisAbr = (ym) => (ym ? MOIS_ABR[+String(ym).split("-")[1] - 1] : "");
 export const JOURS = { 1: "Lundi", 2: "Mardi", 3: "Mercredi", 4: "Jeudi", 5: "Vendredi", 6: "Samedi" };

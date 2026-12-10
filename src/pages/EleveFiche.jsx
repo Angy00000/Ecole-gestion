@@ -11,7 +11,7 @@ import { AccesParentModal } from "./AccesParents";
 import { SanteEleve, PassageForm } from "./Infirmerie";
 import { VieEleve } from "./VieScolaire";
 import EnvoiDocument from "../components/EnvoiDocument";
-import { telWa } from "../lib/format";
+import { lienWhatsApp } from "../lib/format";
 import Encaissement from "../components/Encaissement";
 import TarifScolarite, { BadgeFormule, ReductionInscription } from "../components/TarifScolarite";
 import { moisNom, moisLong, libelleLigne, TYPES_COURTS } from "../lib/format";
@@ -112,7 +112,7 @@ const MODES = { especes: "Espèces", wave: "Wave", orange_money: "Orange Money",
 const STATUTS = { active: "Inscrit", abandon: "Abandon", transfert: "Transféré" };
 
 const Info = ({ label, children }) => <><dt>{label}</dt><dd>{children || <span className="muted">—</span>}</dd></>;
-const Tel = ({ n }) => n ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><a href={`tel:${n.replace(/\s/g, "")}`} className="tel"><Phone size={14} />{n}</a><a href={`https://wa.me/${telWa(n)}`} target="_blank" rel="noreferrer" className="tel" style={{ color: "#1fb857" }} title="Écrire sur WhatsApp"><MessageCircle size={14} />WhatsApp</a></span> : null;
+const Tel = ({ n }) => n ? <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}><a href={`tel:${n.replace(/\s/g, "")}`} className="tel"><Phone size={14} />{n}</a><a href={lienWhatsApp(n)} target="_blank" rel="noreferrer" className="tel" style={{ color: "#1fb857" }} title="Écrire sur WhatsApp"><MessageCircle size={14} />WhatsApp</a></span> : null;
 function Parent({ rel, prenom, nom, profession, tel, tone }) {
   const name = [prenom, nom].filter(Boolean).join(" ");
   return (

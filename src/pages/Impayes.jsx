@@ -4,7 +4,7 @@ import { useQuery, useQueryClient, keepPreviousData } from "@tanstack/react-quer
 import { Search, Download, MessageCircle, Wallet, PartyPopper, Phone, Printer, Send, Check } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { fcfa, initiales, moisLong, moisAbr, nombre, telWa } from "../lib/format";
+import { fcfa, initiales, moisLong, moisAbr, nombre, lienWhatsApp } from "../lib/format";
 import { Select, Spinner, ErrorBox, Empty, PageHead, Modal, Textarea } from "../components/ui";
 import Encaissement from "../components/Encaissement";
 
@@ -60,7 +60,7 @@ function RelancesSerie({ rows, jusqua, onRelance, onClose }) {
                     <div className="xs muted">{detailMois(r)}{r.derniere_relance ? ` · relancé ${ilYa(r.derniere_relance)}` : ""}</div></td>
                   <td className="r amount" style={{ color: "var(--coral)" }}>{fcfa(r.reste)}</td>
                   <td className="r" style={{ whiteSpace: "nowrap" }}>
-                    <a className={`btn sm ${fait ? "" : "wa"}`} href={`https://wa.me/${telWa(r.telephone)}?text=${encodeURIComponent(remplir(modele, r, s.etablissement))}`} target="_blank" rel="noreferrer"
+                    <a className={`btn sm ${fait ? "" : "wa"}`} href={lienWhatsApp(r.telephone, remplir(modele, r, s.etablissement))} target="_blank" rel="noreferrer"
                       onClick={() => { setFaits((x) => ({ ...x, [r.inscription_id]: true })); onRelance(r, jusqua); }}>
                       {fait ? <><Check size={15} />Envoyé</> : <><MessageCircle size={15} />Envoyer</>}
                     </a>
@@ -152,7 +152,7 @@ export default function Impayes() {
                     <td className="hide-m small">{r.parent || "—"}{r.telephone && <div><a className="muted" href={`tel:${r.telephone.replace(/\s/g, "")}`}><Phone size={11} /> {r.telephone}</a></div>}</td>
                     <td className="r amount" style={{ color: "var(--coral)" }}>{fcfa(r.reste)}{r.derniere_relance && <div className="xs muted" style={{ fontWeight: 400 }}>Relancé {ilYa(r.derniere_relance)}{r.nb_relances > 1 ? ` (${r.nb_relances} fois)` : ""}</div>}</td>
                     <td className="r" style={{ whiteSpace: "nowrap" }}>
-                      {r.telephone && <a className="btn sm wa" href={`https://wa.me/${telWa(r.telephone)}?text=${encodeURIComponent(relance(r))}`} target="_blank" rel="noreferrer" title="Relancer par WhatsApp" onClick={() => noterRelance(r, jusqua)}><MessageCircle size={15} /><span className="hide-m">Relancer</span></a>}
+                      {r.telephone && <a className="btn sm wa" href={lienWhatsApp(r.telephone, relance(r))} target="_blank" rel="noreferrer" title="Relancer par WhatsApp" onClick={() => noterRelance(r, jusqua)}><MessageCircle size={15} /><span className="hide-m">Relancer</span></a>}
                       {s.peut("finances.encaisser") && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => setEnc(r)}><Wallet size={15} /><span className="hide-m">Encaisser</span></button>}
                     </td>
                   </tr>

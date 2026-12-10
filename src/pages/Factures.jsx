@@ -5,7 +5,7 @@ import { useNavigate as useNav } from "react-router-dom";
 import { ArrowLeft, Printer, FileText, MessageCircle, Search } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { fcfa, date, initiales, moisLong, moisAbr, enLettres, telWa, nombre } from "../lib/format";
+import { fcfa, date, initiales, moisLong, moisAbr, enLettres, lienWhatsApp, nombre } from "../lib/format";
 import { Select, Spinner, ErrorBox, Empty, PageHead } from "../components/ui";
 import Partager from "../components/Partager";
 
@@ -83,7 +83,7 @@ export default function Factures() {
                   <td className="r num hide-m">{r.frais_reste ? fcfa(r.frais_reste) : <span className="muted">—</span>}</td></>}
                   <td className="r amount">{fcfa(r.total)}</td>
                   <td className="r" style={{ whiteSpace: "nowrap" }}>
-                    {r.telephone && r.total > 0 && <a className="btn sm wa" href={`https://wa.me/${telWa(r.telephone)}?text=${encodeURIComponent(messageFacture(r, s.etablissement, m))}`} target="_blank" rel="noreferrer" title="Envoyer par WhatsApp"><MessageCircle size={15} /></a>}
+                    {r.telephone && r.total > 0 && <a className="btn sm wa" href={lienWhatsApp(r.telephone, messageFacture(r, s.etablissement, m))} target="_blank" rel="noreferrer" title="Envoyer par WhatsApp"><MessageCircle size={15} /></a>}
                     <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => imprimer(r.eleve_id)}><Printer size={15} /><span className="hide-m">Imprimer</span></button>
                   </td>
                 </tr>))}</tbody>

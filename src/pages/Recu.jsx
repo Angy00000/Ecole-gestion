@@ -6,7 +6,7 @@ import Encaissement from "../components/Encaissement";
 import Partager from "../components/Partager";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { fcfa, date, dateHeure, enLettres, libelleLigne, moisAbr, MODES, telWa } from "../lib/format";
+import { fcfa, date, dateHeure, enLettres, libelleLigne, moisAbr, MODES } from "../lib/format";
 import { Spinner, ErrorBox, Modal, Field, Input, Confirm, useToast } from "../components/ui";
 
 // Analyse de la situation pour le reçu : détail cumulé par ligne + tout ce qui reste à payer.

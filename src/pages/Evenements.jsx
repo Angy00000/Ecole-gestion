@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { fcfa, date, today, telWa } from "../lib/format";
+import { fcfa, date, today, lienWhatsApp } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Money, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 import {
   TYPES_EVT, ICONES_EVT, THEMES_EVT, STATUTS_EVT, STATUTS_CARTE, COULEUR_CARTE, STATUTS_INVITE, COULEUR_INVITE, CATEGORIES_INVITE, CIVILITES, POSTES_BUDGET,
@@ -319,7 +319,7 @@ function OngletCartes({ e, peut, onChange }) {
                 <td className="r amount" style={{ color: c.paye >= c.montant && c.paye ? "var(--green)" : c.paye ? "var(--gold-ink)" : undefined }}>{c.paye ? fcfa(c.paye) : "—"}</td>
                 <td><span className={`badge ${COULEUR_CARTE[c.statut]}`}>{STATUTS_CARTE[c.statut]}</span></td>
                 <td className="r" style={{ whiteSpace: "nowrap" }} onClick={(x) => x.stopPropagation()}>
-                  {c.telephone && c.statut === "vendue" && <a className="btn sm ghost icon" href={`https://wa.me/${telWa(c.telephone)}?text=${encodeURIComponent(messageCarte(c, e, s.etablissement))}`} target="_blank" rel="noreferrer" aria-label="Remercier par WhatsApp"><MessageCircle size={15} /></a>}
+                  {c.telephone && c.statut === "vendue" && <a className="btn sm ghost icon" href={lienWhatsApp(c.telephone, messageCarte(c, e, s.etablissement))} target="_blank" rel="noreferrer" aria-label="Remercier par WhatsApp"><MessageCircle size={15} /></a>}
                   {peut && <button className="btn sm ghost icon" onClick={() => setDel(c)} aria-label="Supprimer"><Trash2 size={15} /></button>}
                 </td>
               </tr>
@@ -472,7 +472,7 @@ function OngletInvites({ e, peut, onChange }) {
               <td>{peut ? <Select className="sm" value={i.statut} onChange={(x) => maj(i, { statut: x.target.value })}>{Object.entries(STATUTS_INVITE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select> : <span className={`badge ${COULEUR_INVITE[i.statut]}`}>{STATUTS_INVITE[i.statut]}</span>}</td>
               <td><label className="check"><input type="checkbox" checked={i.present} disabled={!peut} onChange={(x) => maj(i, { present: x.target.checked })} /></label></td>
               <td className="r" style={{ whiteSpace: "nowrap" }}>
-                {i.telephone && <a className="btn sm ghost icon" href={`https://wa.me/${telWa(i.telephone)}?text=${encodeURIComponent(messageInvitation(i, e, s.etablissement))}`} target="_blank" rel="noreferrer" aria-label="Inviter par WhatsApp" onClick={() => i.statut === "a_inviter" && peut && maj(i, { statut: "invite" })}><MessageCircle size={15} /></a>}
+                {i.telephone && <a className="btn sm ghost icon" href={lienWhatsApp(i.telephone, messageInvitation(i, e, s.etablissement))} target="_blank" rel="noreferrer" aria-label="Inviter par WhatsApp" onClick={() => i.statut === "a_inviter" && peut && maj(i, { statut: "invite" })}><MessageCircle size={15} /></a>}
                 <button className="btn sm ghost icon" onClick={() => nav(`/evenements/${e.id}/imprimer?doc=invitations&invite=${i.id}`)} aria-label="Imprimer l'invitation"><Mail size={15} /></button>
                 {peut && <button className="btn sm ghost icon" onClick={() => setEdit(i)} aria-label="Modifier"><Pencil size={15} /></button>}
                 {peut && <button className="btn sm ghost icon" onClick={() => setDel(i)} aria-label="Retirer"><Trash2 size={15} /></button>}

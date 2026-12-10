@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarCheck, Save, UserCheck, UserX, Clock, BarChart3, MessageCircle, CheckCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { date, dateLongue, initiales, today, telWa } from "../lib/format";
+import { date, dateLongue, initiales, today, lienWhatsApp } from "../lib/format";
 import { Select, Input, Spinner, ErrorBox, Empty, PageHead, useToast } from "../components/ui";
 
 const MOMENTS = { journee: "Journée", matin: "Matin", apres_midi: "Après-midi" };
@@ -120,7 +120,7 @@ function Suivi({ classes }) {
                 <td className="r amount" style={{ color: "var(--coral)" }}>{r.absences}</td>
                 <td className="r num hide-m">{r.non_justifiees}</td>
                 <td className="r num hide-m">{r.retards}</td>
-                <td className="r">{r.telephone && <a className="btn sm wa" href={`https://wa.me/${telWa(r.telephone)}?text=${encodeURIComponent(msg(r))}`} target="_blank" rel="noreferrer"><MessageCircle size={15} /><span className="hide-m">Prévenir</span></a>}</td>
+                <td className="r">{r.telephone && <a className="btn sm wa" href={lienWhatsApp(r.telephone, msg(r))} target="_blank" rel="noreferrer"><MessageCircle size={15} /><span className="hide-m">Prévenir</span></a>}</td>
               </tr>))}</tbody>
           </table></div>
         </div>

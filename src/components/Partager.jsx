@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, FileDown, Share2, Link2, Users, Check, Copy, FileText } from "lucide-react";
-import { telWa } from "../lib/format";
+import { lienWhatsApp } from "../lib/format";
 import { api } from "../lib/api";
 import { useToast, Modal, Select, Spinner } from "./ui";
 import { useSession } from "../lib/session";
@@ -94,7 +94,7 @@ export async function deposerFichier(file, { eleveId, telephone } = {}) {
   return `${ORIGINE}/d/${r.jeton}`;
 }
 export const messageAvecLien = (message, nom, url) => `${message ? `${message}\n\n` : ""}📄 ${nom.replace(/_/g, " ")} : ${url}`;
-export const lienWa = (telephone, texte) => `https://wa.me/${telephone ? telWa(telephone) : ""}?text=${encodeURIComponent(texte)}`;
+export const lienWa = (telephone, texte) => lienWhatsApp(telephone, texte);
 
 // Le navigateur sait-il donner un fichier à WhatsApp (feuille de partage du téléphone, de l'iPad ou de Windows) ?
 export const partageFichiers = () => {

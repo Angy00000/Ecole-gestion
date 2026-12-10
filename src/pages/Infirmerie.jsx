@@ -6,7 +6,7 @@ import { Stock } from "./InfirmerieStock";
 import { Rapport } from "./InfirmerieRapport";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { date, dateLongue, today, initiales, moisNom, telWa } from "../lib/format";
+import { date, dateLongue, today, initiales, moisNom, lienWhatsApp } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast, Periode, periodes } from "../components/ui";
 
 export const SUITES = { classe: "Retour en classe", repos: "Repos à l'infirmerie", maison: "Renvoyé(e) à la maison", hopital: "Orienté(e) vers l'hôpital" };
@@ -26,7 +26,7 @@ export const messageParents = (etab, p) => {
 export const BoutonParents = ({ p, sm = true }) => {
   const s = useSession();
   if (!p.telephone) return null;
-  return <a className={`btn ${sm ? "sm" : ""} wa`} href={`https://wa.me/${telWa(p.telephone)}?text=${encodeURIComponent(messageParents(s.etablissement, p))}`} target="_blank" rel="noreferrer"><MessageCircle size={15} /><span className="hide-m">Prévenir</span></a>;
+  return <a className={`btn ${sm ? "sm" : ""} wa`} href={lienWhatsApp(p.telephone, messageParents(s.etablissement, p))} target="_blank" rel="noreferrer"><MessageCircle size={15} /><span className="hide-m">Prévenir</span></a>;
 };
 
 export function ChoixEleve({ onPick }) {

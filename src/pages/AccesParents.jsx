@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Printer, KeyRound, RefreshCw, MessageCircle, Copy } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { telWa } from "../lib/format";
+import { lienWhatsApp } from "../lib/format";
 import { Spinner, ErrorBox, Modal, Select, useToast } from "../components/ui";
 import Partager from "../components/Partager";
 
@@ -75,7 +75,7 @@ export function AccesParentModal({ eleve, classe, telephone, onClose }) {
         <div><span>Code parent</span><b>{code || "—"}</b></div>
       </div>
       <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-        {telephone && <a className="btn wa" href={`https://wa.me/${telWa(telephone)}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer"><MessageCircle size={16} />Envoyer par WhatsApp</a>}
+        {telephone && <a className="btn wa" href={lienWhatsApp(telephone, msg)} target="_blank" rel="noreferrer"><MessageCircle size={16} />Envoyer par WhatsApp</a>}
         <button className="btn" onClick={() => { navigator.clipboard?.writeText(msg); toast("Message copié"); }}><Copy size={16} />Copier le message</button>
         <button className="btn" onClick={() => nav(`/acces-parents/imprimer?eleve=${eleve.id}`)}><Printer size={16} />Imprimer la carte</button>
         <button className="btn ghost" onClick={nouveau}><RefreshCw size={16} />Nouveau code</button>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Wallet, BookOpen, CalendarCheck, CalendarClock, Info, LogOut, Plus, Phone, MessageCircle, Lock, ChevronDown, ChevronUp, Megaphone, Paperclip, Pin, AlertTriangle } from "lucide-react";
-import { fcfa, date, moisLong, libelleLigne, MODES } from "../lib/format";
+import { fcfa, date, moisLong, libelleLigne, MODES, lienWhatsApp } from "../lib/format";
 import { TableEdt } from "./Emploi";
 
 // Espace parents : accès avec le matricule de l'élève et le code parent remis par l'école.
@@ -134,7 +134,7 @@ function Infos({ d }) {
         <p className="small">{d.etablissement?.nom}<br />{d.etablissement?.adresse}</p>
         <div className="row" style={{ gap: 8, flexWrap: "wrap", marginTop: 8 }}>
           {tel && <a className="btn" href={`tel:${tel.replace(/\s/g, "")}`}><Phone size={16} />Appeler</a>}
-          {wa && <a className="btn wa" href={`https://wa.me/${wa.length === 9 ? "221" + wa : wa}`} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>}
+          {wa && <a className="btn wa" href={lienWhatsApp(wa)} target="_blank" rel="noreferrer"><MessageCircle size={16} />WhatsApp</a>}
         </div>
       </div>
       {d.fournitures?.length > 0 && <div className="card par-bloc"><h3>Fournitures de la classe ({d.inscription.classe})</h3>
