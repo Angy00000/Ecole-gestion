@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, FileDown, Share2, Link2, Users, Check, Copy, FileText } from "lucide-react";
-import { lienWhatsApp } from "../lib/format";
+import { lienWhatsApp, estOrdinateur } from "../lib/format";
 import { api } from "../lib/api";
 import { useToast, Modal, Select, Spinner } from "./ui";
 import { useSession } from "../lib/session";
@@ -97,13 +97,17 @@ export const messageAvecLien = (message, nom, url) => `${message ? `${message}\n
 export const lienWa = (telephone, texte) => lienWhatsApp(telephone, texte);
 
 // Le navigateur sait-il donner un fichier à WhatsApp (feuille de partage du téléphone, de l'iPad ou de Windows) ?
+// Sur ordinateur, la feuille de partage de Windows ne propose WhatsApp que si l'application de bureau est installée :
+// on passe donc par WhatsApp Web (PDF téléchargé à joindre, ou lien déjà écrit dans le message).
 export const partageFichiers = () => {
+  if (estOrdinateur()) return false;
   try { return !!navigator.canShare?.({ files: [new File(["x"], "test.pdf", { type: "application/pdf" })] }); } catch { return false; }
 };
 
 // Mode d'envoi choisi : le document PDF lui-même (par défaut) ou un lien. Retenu sur l'appareil.
 const CLE_MODE = "eg2_envoi_mode";
-const lireMode = () => { try { return localStorage.getItem(CLE_MODE) === "lien" ? "lien" : "document"; } catch { return "document"; } };
+// Par défaut : le PDF sur téléphone et tablette ; le lien sur ordinateur (la discussion s'ouvre avec le message prêt, il n'y a plus qu'à envoyer).
+const lireMode = () => { const def = estOrdinateur() ? "lien" : "document"; try { const v = localStorage.getItem(CLE_MODE); return v === "lien" || v === "document" ? v : def; } catch { return def; } };
 export function ChoixMode({ mode, onChange }) {
   return (
     <div className="seg" role="radiogroup" aria-label="Forme de l'envoi" style={{ display: "inline-flex", gap: 4, padding: 4, borderRadius: 12, background: "var(--surface-2)" }}>
@@ -174,7 +178,7 @@ export function useEnvoi() {
       telecharger(file);
       const wa = lienWa(telephone, message);
       if (onglet && !onglet.closed) onglet.location.href = wa; else window.open(wa, "_blank");
-      toast("PDF téléchargé : dans WhatsApp, cliquez sur le trombone 📎 puis choisissez le fichier dans « Téléchargements ».");
+      toast("PDF téléchargé. Dans WhatsApp Web, glissez le fichier dans la discussion (ou cliquez sur ＋ puis « Document »). Plus simple : choisissez « Lien » pour l'envoyer en un clic.");
       return true;
     } catch (e) {
       onglet?.close();
