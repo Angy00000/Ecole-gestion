@@ -8,7 +8,7 @@ import {
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { date, dateLongue, today } from "../lib/format";
-import { SERVICES, tousServices } from "../lib/personnel";
+import { useServices, tousServices } from "../lib/personnel";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 import { lienWa } from "../components/Partager";
 import Partager from "../components/Partager";
@@ -146,6 +146,7 @@ function LigneDecision({ a, lien, gere, mesFiches = [], onEdit, onDelete }) {
 
 // ── Planifier / modifier une réunion ──────────────────────────────────────
 function ReunionForm({ r, onClose, onSaved }) {
+  const SERVICES = useServices();
   const qc = useQueryClient();
   const toast = useToast();
   const perso = useQuery({ queryKey: ["reunions-personnel"], queryFn: () => api.get("/reunions-personnel") });
@@ -157,7 +158,7 @@ function ReunionForm({ r, onClose, onSaved }) {
   const selection = choix ?? new Set(parDefaut(v.type, personnel));
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const basculer = (id) => { const n = new Set(selection); n.has(id) ? n.delete(id) : n.add(id); setChoix(n); };
-  const groupes = useMemo(() => Object.entries(SERVICES).map(([k, x]) => [k, x, personnel.filter((p) => (p.service || "autre") === k)]).filter(([, , l]) => l.length), [personnel]);
+  const groupes = useMemo(() => Object.entries(SERVICES).map(([k, x]) => [k, x, personnel.filter((p) => (p.service || "autre") === k)]).filter(([, , l]) => l.length), [personnel, SERVICES]);
   const titreDefaut = v.type === "generale" ? "Réunion générale du personnel" : v.type === "pedagogique" ? "Conseil pédagogique" : v.type === "administrative" ? "Réunion administrative" : "";
   const enregistrer = async () => {
     setError(null); setBusy(true);
@@ -314,6 +315,7 @@ export function ReunionFiche() {
 }
 
 function Participants({ r, gere, etab, onChange }) {
+  const SERVICES = useServices();
   const toast = useToast();
   const [pres, setPres] = useState(() => Object.fromEntries(r.participants.map((p) => [p.id, p.presence])));
   const [busy, setBusy] = useState(false);

@@ -30,7 +30,7 @@ const NAV = [
   { group: "Services" },
   { to: "/services/cantine", label: "Cantine", icon: Utensils, droit: "finances.lire" },
   { to: "/services/uniforme", label: "Uniformes et tenues", icon: Shirt, droit: "finances.lire" },
-  { to: "/fournitures", label: "Fournitures et stock", icon: PencilRuler, droit: "finances.lire" },
+  { to: "/fournitures", label: "Fournitures et stock", icon: PencilRuler, droit: ["finances.lire", "stock.lire"] },
   { to: "/services/cours_soir", label: "Cours du soir", icon: MoonStar, droit: "finances.lire" },
   { to: "/services/cotisation", label: "Cotisation des fêtes", icon: PartyPopper, droit: "finances.lire" },
   { group: "Pédagogie" },

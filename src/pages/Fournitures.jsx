@@ -53,7 +53,7 @@ function MouvementForm({ article, sens, onClose }) {
   const qc = useQueryClient();
   const s = useSession();
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
-  const [v, setV] = useState({ quantite: null, prix_unitaire: article.prix_achat || 0, date_mouvement: today(), destinataire: "", classe_id: "", note: "", creer_depense: true, mode: "especes", ajout: "plus" });
+  const [v, setV] = useState({ quantite: null, prix_unitaire: article.prix_achat || 0, date_mouvement: today(), destinataire: "", classe_id: "", note: "", creer_depense: s.peut("depenses.ecrire"), mode: "especes", ajout: "plus" });
   const [error, setError] = useState(null);
   const titre = { entree: `Entrée en stock — ${article.nom}`, sortie: `Sortie du stock — ${article.nom}`, ajustement: `Corriger le stock — ${article.nom}` }[sens];
   const save = async () => {
@@ -89,7 +89,7 @@ function MouvementForm({ article, sens, onClose }) {
         </div>
         {sens === "entree" && v.prix_unitaire > 0 && v.quantite > 0 && (
           <div className="alert info" style={{ display: "grid", gap: 8 }}>
-            <label className="check"><input type="checkbox" checked={v.creer_depense} onChange={(e) => setV({ ...v, creer_depense: e.target.checked })} />Enregistrer aussi l'achat dans les dépenses : <strong>{fcfa(v.prix_unitaire * v.quantite)}</strong></label>
+            {s.peut("depenses.ecrire") && <label className="check"><input type="checkbox" checked={v.creer_depense} onChange={(e) => setV({ ...v, creer_depense: e.target.checked })} />Enregistrer aussi l'achat dans les dépenses : <strong>{fcfa(v.prix_unitaire * v.quantite)}</strong></label>}
             {v.creer_depense && <Field label="Payé en"><Select value={v.mode} onChange={(e) => setV({ ...v, mode: e.target.value })}>{Object.entries(MODES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>}
           </div>
         )}
@@ -180,7 +180,7 @@ export function VenteModal({ eleve: eleveInit, onClose }) {
 
 function Stock() {
   const s = useSession();
-  const peut = s.peut("depenses.ecrire");
+  const peut = s.peut("depenses.ecrire") || s.peut("stock.ecrire");
   const [edit, setEdit] = useState(null);
   const [mvt, setMvt] = useState(null);
   const [rq, setRq] = useState("");
@@ -285,7 +285,7 @@ function Mouvements({ sensFixe }) {
                   </td>
                   <td className="r num hide-m">{m.prix_unitaire ? fcfa(Math.abs(m.quantite) * m.prix_unitaire) : "—"}</td>
                   <td className="hide-m small muted">{m.saisi_par_nom || "—"}</td>
-                  <td className="r">{m.sens !== "vente" && s.peut("depenses.ecrire") && <button className="btn sm ghost icon" onClick={() => setDel(m)} aria-label="Supprimer"><Trash2 size={15} /></button>}</td>
+                  <td className="r">{m.sens !== "vente" && (s.peut("depenses.ecrire") || s.peut("stock.ecrire")) && <button className="btn sm ghost icon" onClick={() => setDel(m)} aria-label="Supprimer"><Trash2 size={15} /></button>}</td>
                 </tr>
               );
             })}</tbody>

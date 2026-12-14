@@ -113,7 +113,7 @@ export default function App() {
           {s.peut("surveillance.lire") && <Route path="vie-scolaire" element={<VieScolaire />} />}
           {s.peut("finances.lire") && <Route path="rapports" element={<Rapports />} />}
           {s.peut("finances.lire") && <Route path="services/:type" element={<Service />} />}
-          {s.peut("finances.lire") && <Route path="fournitures" element={<Fournitures />} />}
+          {(s.peut("finances.lire") || s.peut("stock.lire")) && <Route path="fournitures" element={<Fournitures />} />}
           {s.peut("pedagogie.lire") && <Route path="notes" element={<Notes />} />}
           {s.peut("pedagogie.lire") && <Route path="absences" element={<Absences />} />}
           {(s.peut("personnel.lire") || s.peut("enseignants.ecrire")) && <Route path="personnel" element={<Personnel />} />}
