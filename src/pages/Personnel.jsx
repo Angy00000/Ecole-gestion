@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Plus, Pencil, Trash2, Users, Phone, School, BookOpen, Search, Printer, CalendarX2, Wallet, CheckCircle2, Undo2, FileText, ArrowLeft, UserX, Clock,
+  Plus, Pencil, Trash2, Briefcase, Users, Phone, School, BookOpen, Search, Printer, CalendarX2, Wallet, CheckCircle2, Undo2, FileText, ArrowLeft, UserX, Clock,
 } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -10,7 +10,7 @@ import { initiales, date, fcfa, today, MODES } from "../lib/format";
 import { Modal, Field, Input, Select, Money, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 import Partager from "../components/Partager";
 import { EnTete } from "./Documents";
-import { SERVICES, CONTRATS, TYPES_ABS, COULEUR_ABS, service, autresServices, dansService } from "../lib/personnel";
+import { useServices, CONTRATS, TYPES_ABS, COULEUR_ABS, service, autresServices, dansService } from "../lib/personnel";
 
 const MOIS_L = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const moisLib = (m) => { const [y, mo] = String(m).slice(0, 7).split("-"); return `${MOIS_L[Number(mo) - 1]} ${y}`; };
@@ -20,6 +20,7 @@ const MIco = ({ I }) => <span className="ic teal" style={{ width: 40, height: 40
 
 // ── Fiche d'un membre du personnel ──
 function PersonnelForm({ p, onClose, serviceDefaut }) {
+  const SERVICES = useServices();
   const s = useSession();
   const toast = useToast();
   const qc = useQueryClient();
@@ -66,7 +67,7 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
             <button type="button" className={v.sexe === "F" ? "on F" : ""} onClick={() => setV({ ...v, sexe: "F" })}>Femme</button>
             <button type="button" className={v.sexe === "M" ? "on M" : ""} onClick={() => setV({ ...v, sexe: "M" })}>Homme</button>
           </div></Field>
-          <Field label="Poste / fonction"><Input value={v.poste || ""} onChange={set("poste")} placeholder={service(v).poste} /></Field>
+          <Field label="Poste / fonction"><Input value={v.poste || ""} onChange={set("poste")} placeholder={service(v, SERVICES).poste} /></Field>
           <Field label="Contrat"><Select value={v.contrat || ""} onChange={set("contrat")}><option value="">—</option>{Object.entries(CONTRATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Date d'embauche"><Input type="date" value={v.date_embauche} onChange={set("date_embauche")} /></Field>
           <Field label="Téléphone"><Input type="tel" value={v.telephone || ""} onChange={set("telephone")} /></Field>
@@ -97,6 +98,7 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
 }
 
 function AbsenceForm({ a, personnel, personneId, onClose }) {
+  const SERVICES = useServices();
   const toast = useToast();
   const qc = useQueryClient();
   const [v, setV] = useState(a ? { ...a, date_debut: a.date_debut?.slice(0, 10), date_fin: a.date_fin?.slice(0, 10) || "" } : { personnel_id: personneId || "", type: "absence", date_debut: today(), date_fin: "", justifiee: false, motif: "" });
@@ -131,6 +133,57 @@ function AbsenceForm({ a, personnel, personneId, onClose }) {
   );
 }
 
+// ── Fonctions du personnel : celles de base + celles que l'école ajoute (magasinier, bibliothécaire…) ──
+function FonctionsModal({ onClose }) {
+  const s = useSession();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const SERVICES = useServices();
+  const base = Object.entries(SERVICES).filter(([, x]) => !x.perso);
+  const [liste, setListe] = useState(() => Object.entries(SERVICES).filter(([, x]) => x.perso).map(([code, x]) => ({ code, nom: x.nom, ic: x.ic, poste: x.poste })));
+  const [error, setError] = useState(null);
+  const [envoi, setEnvoi] = useState(false);
+  const peutRole = s.peut("utilisateurs");
+  const maj = (i, k, val) => setListe(liste.map((x, j) => (j === i ? { ...x, [k]: val } : x)));
+  const save = async () => {
+    setError(null); setEnvoi(true);
+    try {
+      const r = await api.put("/fonctions", { liste });
+      ["bootstrap", "personnel", "droits"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      toast(r.roles?.length ? `Fonctions enregistrées. Rôle créé : ${r.roles.join(", ")} — réglez ses accès dans Paramètres → Rôles.` : "Fonctions enregistrées");
+      onClose();
+    } catch (e) { setError(e); } finally { setEnvoi(false); }
+  };
+  return (
+    <Modal wide icon={<MIco I={Briefcase} />} title="Fonctions du personnel" onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Annuler</button>
+      <button className="btn primary" onClick={save} disabled={envoi || liste.some((x) => !String(x.nom || "").trim())}>Enregistrer</button>
+    </>}>
+      <div className="stack" style={{ gap: 16 }}>
+        <ErrorBox error={error} />
+        <Field label="Fonctions de base">
+          <div className="perso-filtres" style={{ padding: 0 }}>{base.map(([k, x]) => <span key={k} className="badge">{x.ic} {x.nom}</span>)}</div>
+        </Field>
+        <Field label="Fonctions ajoutées par l'école" hint="Exemples : bibliothécaire, coursier, économe, responsable informatique. Chaque fonction devient un service dans la liste du personnel.">
+          <div className="stack" style={{ gap: 10 }}>
+            {liste.map((x, i) => (
+              <div key={x.code || `n${i}`} className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                <Input value={x.ic || ""} onChange={(e) => maj(i, "ic", e.target.value)} style={{ width: 56, textAlign: "center" }} aria-label="Icône" placeholder="👤" />
+                <Input value={x.nom} onChange={(e) => maj(i, "nom", e.target.value)} placeholder="Nom du service (ex. Bibliothèque)" style={{ flex: "2 1 180px" }} autoFocus={!x.code && i === liste.length - 1} />
+                <Input value={x.poste || ""} onChange={(e) => maj(i, "poste", e.target.value)} placeholder="Poste (ex. Bibliothécaire)" style={{ flex: "2 1 160px" }} />
+                {!x.code && peutRole && <label className="check small"><input type="checkbox" checked={!!x.creer_role} onChange={(e) => maj(i, "creer_role", e.target.checked)} />Créer aussi le rôle</label>}
+                <button type="button" className="btn sm ghost icon" onClick={() => setListe(liste.filter((_, j) => j !== i))} aria-label="Retirer"><Trash2 size={15} /></button>
+              </div>
+            ))}
+            <div><button type="button" className="btn sm" onClick={() => setListe([...liste, { nom: "", ic: "👤", poste: "", creer_role: false }])}><Plus size={14} />Ajouter une fonction</button></div>
+          </div>
+        </Field>
+        <p className="xs muted">Pour qu'une personne se connecte au logiciel avec des accès limités à sa fonction, créez un rôle (case « Créer aussi le rôle » ou Paramètres → Rôles), puis son compte dans Paramètres → Utilisateurs. Le rôle « Magasinier » existe déjà : il gère les fournitures et le stock sans voir l'argent de l'école.</p>
+      </div>
+    </Modal>
+  );
+}
+
 // ── Page Personnel ──
 export default function Personnel() {
   const s = useSession();
@@ -154,12 +207,14 @@ export default function Personnel() {
 }
 
 function Equipe({ personnel }) {
+  const SERVICES = useServices();
   const s = useSession();
   const nav = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
   const [sp] = useSearchParams();
   const [f, setF] = useState({ q: "", service: sp.get("service") || "", tous: false });
+  const [fonctions, setFonctions] = useState(false);
   const [edit, setEdit] = useState(null);
   const [abs, setAbs] = useState(null);
   const [del, setDel] = useState(null);
@@ -167,7 +222,7 @@ function Equipe({ personnel }) {
   const q = f.q.trim().toLowerCase();
   const rows = personnel.filter((x) => (f.tous || x.statut === "actif") && (!f.service || dansService(x, f.service))
     && (!q || `${x.prenom} ${x.nom} ${x.poste || ""} ${x.telephone || ""}`.toLowerCase().includes(q)));
-  const compte = useMemo(() => Object.fromEntries(Object.keys(SERVICES).map((k) => [k, personnel.filter((x) => x.statut === "actif" && dansService(x, k)).length])), [personnel]);
+  const compte = useMemo(() => Object.fromEntries(Object.keys(SERVICES).map((k) => [k, personnel.filter((x) => x.statut === "actif" && dansService(x, k)).length])), [personnel, SERVICES]);
   const supprimer = async () => {
     try { await api.del(`/enseignants/${del.id}`); toast("Fiche supprimée"); ["personnel", "enseignants"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); } catch (e) { toast(e.message, "error"); }
     setDel(null);
@@ -180,6 +235,7 @@ function Equipe({ personnel }) {
           <label className="check small"><input type="checkbox" checked={f.tous} onChange={(x) => setF({ ...f, tous: x.target.checked })} />Afficher aussi les anciens</label>
           <span className="spacer" />
           <button className="btn" onClick={() => nav(`/personnel/imprimer?doc=liste${f.service ? `&service=${f.service}` : ""}`)}><Printer size={16} />Liste du personnel</button>
+          {peut && <button className="btn" onClick={() => setFonctions(true)}><Briefcase size={16} />Fonctions</button>}
           {peut && <button className="btn primary" onClick={() => setEdit("new")}><Plus size={16} />Ajouter</button>}
         </div>
         <div className="perso-filtres">
@@ -234,6 +290,7 @@ function Equipe({ personnel }) {
         );
       })}
       {rows.length === 0 && personnel.length > 0 && <p className="muted">Personne ne correspond à la recherche.</p>}
+      {fonctions && <FonctionsModal onClose={() => setFonctions(false)} />}
       {edit && <PersonnelForm p={edit === "new" || edit.nouveau ? null : edit} serviceDefaut={edit.nouveau || f.service || undefined} onClose={() => setEdit(null)} />}
       {abs && <AbsenceForm personnel={personnel} personneId={abs.personneId} onClose={() => setAbs(null)} />}
       {del && <Confirm danger title={`Supprimer ${del.prenom} ${del.nom} ?`} confirmLabel="Supprimer" message="Sa fiche, ses absences et ses salaires seront effacés, et un enseignant sera retiré de ses classes, matières et créneaux. Pour garder l'historique, passez-le plutôt en « Parti / inactif »." onConfirm={supprimer} onClose={() => setDel(null)} />}
@@ -242,6 +299,7 @@ function Equipe({ personnel }) {
 }
 
 function Absences({ personnel }) {
+  const SERVICES = useServices();
   const s = useSession();
   const toast = useToast();
   const qc = useQueryClient();
@@ -293,6 +351,7 @@ function Absences({ personnel }) {
 }
 
 function Salaires() {
+  const SERVICES = useServices();
   const s = useSession();
   const nav = useNavigate();
   const toast = useToast();
@@ -415,6 +474,7 @@ function PayerModal({ r, mois, onClose, onDone }) {
 
 // ── Impressions : liste du personnel, état des salaires, bulletins de paie ──
 export function PersonnelImpression() {
+  const SERVICES = useServices();
   const s = useSession();
   const nav = useNavigate();
   const [p] = useSearchParams();

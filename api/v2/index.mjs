@@ -83,21 +83,23 @@ const readToken = async (t) => {
 // ── Droits ────────────────────────────────────────────────────────────────
 const DROITS = {
   admin:      ["*"],
-  direction:  ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire",
+  direction:  ["stock.lire", "stock.ecrire", "eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire",
                "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire",
                "pedagogie.lire", "pedagogie.ecrire", "enseignants.ecrire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire",
                "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire", "annonces.ecrire"],
-  comptable:  ["eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire", "reunions.ecrire"],
+  comptable:  ["stock.lire", "eleves.lire", "finances.lire", "finances.encaisser", "depenses.lire", "depenses.ecrire", "evenements.lire", "personnel.lire", "reunions.ecrire"],
   secretaire: ["eleves.lire", "eleves.ecrire", "pedagogie.lire", "absences.ecrire", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "reunions.ecrire", "annonces.ecrire"],
   professeur: ["eleves.lire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire"],
   // Infirmerie : passages à l'infirmerie et fiches santé, sans argent ni pédagogie
   infirmier:  ["eleves.lire", "infirmerie.lire", "infirmerie.ecrire"],
   // Surveillant général : discipline, appel et retards, sorties, présence du personnel
   surveillant: ["eleves.lire", "pedagogie.lire", "absences.ecrire", "surveillance.lire", "surveillance.ecrire", "personnel.lire", "infirmerie.lire"],
+  // Magasinier : fournitures et stock (articles, entrées, sorties, kits remis), sans voir l'argent de l'école.
+  magasinier: ["stock.lire", "stock.ecrire", "eleves.lire"],
 };
-const CODES_DROITS = ["eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire", "enseignants.ecrire",
+const CODES_DROITS = ["stock.lire", "stock.ecrire", "eleves.lire", "eleves.ecrire", "eleves.supprimer", "classes.ecrire", "pedagogie.lire", "pedagogie.ecrire", "absences.ecrire", "enseignants.ecrire",
   "finances.lire", "finances.encaisser", "finances.annuler", "depenses.lire", "depenses.ecrire", "etablissement.ecrire", "annees.ecrire", "journal.lire", "utilisateurs", "evenements.lire", "evenements.ecrire", "personnel.lire", "infirmerie.lire", "infirmerie.ecrire", "surveillance.lire", "surveillance.ecrire", "reunions.ecrire", "annonces.ecrire"];
-const LIBELLES_ROLES = { admin: "Administrateur", direction: "Direction", comptable: "Comptable", secretaire: "Secrétariat", professeur: "Enseignant", infirmier: "Infirmerie", surveillant: "Surveillant général" };
+const LIBELLES_ROLES = { admin: "Administrateur", direction: "Direction", comptable: "Comptable", secretaire: "Secrétariat", professeur: "Enseignant", infirmier: "Infirmerie", surveillant: "Surveillant général", magasinier: "Magasinier" };
 // Rôles créés ou modifiés dans Paramètres (table app.roles), rechargés toutes les 30 s.
 let ROLES_PERSO = {}, ROLES_AT = 0;
 const chargerRoles = async (force) => {
@@ -1749,7 +1751,7 @@ const SQL_STOCK = `coalesce((select sum(case when m.sens in ('entree','ajustemen
 const stockDe = async (id) => (await one(`select ${SQL_STOCK} as stock from app.articles a where a.id=$1`, [id]))?.stock ?? 0;
 
 route("GET", "/articles", async (ctx) => {
-  exige(ctx, "finances.lire");
+  exigeUn(ctx, ["finances.lire", "stock.lire"]);
   return q(`select a.*, ${SQL_STOCK} as stock,
       coalesce((select sum(m.quantite) from app.mouvements_stock m join app.recus r on r.id=m.recu_id and not r.annule where m.article_id=a.id and m.sens='vente'),0) as vendus
     from app.articles a order by a.actif desc, a.nom`);
@@ -1761,7 +1763,7 @@ route("GET", "/catalogue-vente", async (ctx) => {
     from app.articles a where a.actif and a.prix_vente > 0 order by a.nom`);
 });
 route("POST", "/articles", async (ctx) => {
-  exige(ctx, "depenses.ecrire");
+  exigeUn(ctx, ["depenses.ecrire", "stock.ecrire"]);
   const d = pick(ctx.body, COLS_ART);
   requis(d, [["nom", "Le nom de l'article"]]);
   const r = await one(...insertSql("app.articles", d));
@@ -1771,14 +1773,14 @@ route("POST", "/articles", async (ctx) => {
   return r;
 });
 route("PUT", "/articles/:id", async (ctx) => {
-  exige(ctx, "depenses.ecrire");
+  exigeUn(ctx, ["depenses.ecrire", "stock.ecrire"]);
   const r = await one(...updateSql("app.articles", ctx.params.id, pick(ctx.body, COLS_ART)));
   await journal(ctx, "modification", "article", r.id, { nom: r.nom });
   return r;
 });
 
 route("GET", "/mouvements", async (ctx) => {
-  exige(ctx, "finances.lire");
+  exigeUn(ctx, ["finances.lire", "stock.lire"]);
   const w = ["1=1"]; const p = [];
   if (ctx.query.article_id) { p.push(ctx.query.article_id); w.push(`m.article_id=$${p.length}`); }
   if (ctx.query.sens) { p.push(ctx.query.sens); w.push(`m.sens=$${p.length}`); }
@@ -1792,7 +1794,7 @@ route("GET", "/mouvements", async (ctx) => {
     where ${w.join(" and ")} order by m.date_mouvement desc, m.id desc limit 500`, p);
 });
 route("POST", "/mouvements", async (ctx) => {
-  exige(ctx, "depenses.ecrire");
+  exigeUn(ctx, ["depenses.ecrire", "stock.ecrire"]);
   const b = ctx.body;
   if (!["entree", "sortie", "ajustement"].includes(b.sens)) fail(400, "Type de mouvement invalide.");
   const qte = Number(b.quantite);
@@ -1803,7 +1805,7 @@ route("POST", "/mouvements", async (ctx) => {
   if ((b.sens === "sortie" && qte > stock) || (b.sens === "ajustement" && stock + qte < 0)) fail(400, `Stock insuffisant : il reste ${stock} ${art.unite}(s) de ${art.nom}.`);
   const pu = Math.max(Number(b.prix_unitaire) || 0, 0);
   let depenseId = null;
-  if (b.sens === "entree" && b.creer_depense && pu * qte > 0) {
+  if (b.sens === "entree" && b.creer_depense && peut(ctx.user, "depenses.ecrire") && pu * qte > 0) {
     const d = await one(...insertSql("app.depenses", { date_depense: b.date_mouvement || new Date().toISOString().slice(0, 10), categorie: "fournitures",
       libelle: `Achat ${art.nom} × ${qte}`, montant: pu * qte, mode: MODES.includes(b.mode) ? b.mode : "especes", beneficiaire: b.destinataire || null,
       saisi_par: ctx.user.id, annee_id: await anneeCourante() }));
@@ -1817,7 +1819,7 @@ route("POST", "/mouvements", async (ctx) => {
   return r;
 });
 route("DELETE", "/mouvements/:id", async (ctx) => {
-  exige(ctx, "depenses.ecrire");
+  exigeUn(ctx, ["depenses.ecrire", "stock.ecrire"]);
   const m = await one("select * from app.mouvements_stock where id=$1", [ctx.params.id]);
   if (!m) fail(404, "Mouvement introuvable.");
   if (m.sens === "vente") fail(400, "Une vente s'annule depuis son reçu.");
@@ -1888,7 +1890,7 @@ route("POST", "/ventes", async (ctx) => {
 });
 
 route("PUT", "/inscriptions/:id/fournitures-remises", async (ctx) => {
-  exige(ctx, "finances.encaisser");
+  exigeUn(ctx, ["finances.encaisser", "stock.ecrire"]);
   const r = await one("update app.inscriptions set fournitures_remises=$2 where id=$1 returning id, fournitures_remises", [ctx.params.id, ctx.body.remis ? (ctx.body.date || new Date().toISOString().slice(0, 10)) : null]);
   if (!r) fail(404, "Inscription introuvable.");
   await journal(ctx, "modification", "inscription", r.id, { fournitures_remises: r.fournitures_remises });
@@ -2587,10 +2589,10 @@ route("GET", "/rapport", async (ctx) => {
 // ═══ PÉDAGOGIE ═════════════════════════════════════════════════════════════
 const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero"];
 // Services en plus du service principal (ex. surveillant qui fait aussi partie de l'administration), stockés « a,b ».
-const nettoyerServices = (d) => {
+const nettoyerServices = (d, connus = SERVICES_PERSO) => {
   if (!("autres_services" in d)) return;
   const l = [...new Set((Array.isArray(d.autres_services) ? d.autres_services : String(d.autres_services || "").split(",")).map((x) => String(x).trim()))]
-    .filter((x) => SERVICES_PERSO.includes(x) && x !== d.service);
+    .filter((x) => connus.includes(x) && x !== d.service);
   d.autres_services = l.length ? l.join(",") : null;
 };
 const estEnseignantSql = "(coalesce(e.service, 'enseignant')='enseignant' or ',' || coalesce(e.autres_services, '') || ',' like '%,enseignant,%')";
@@ -2616,8 +2618,8 @@ route("POST", "/enseignants", async (ctx) => {
   const d = pick(ctx.body, COLS_ENS);
   requis(d, [["nom", "Le nom"], ["prenom", "Le prénom"]]);
   d.nom = d.nom.trim().toUpperCase();
-  if (d.service && !SERVICES_PERSO.includes(d.service)) d.service = "autre";
-  nettoyerServices(d);
+  if (d.service && !(await servicesConnus()).includes(d.service)) d.service = "autre";
+  nettoyerServices(d, await servicesConnus());
   const r = await one(...insertSql("app.enseignants", d));
   if ("classe_id" in ctx.body) await affecterClasse(r.id, ctx.body.classe_id);
   await journal(ctx, "creation", "enseignant", r.id, { nom: `${r.prenom} ${r.nom}` });
@@ -2627,8 +2629,8 @@ route("PUT", "/enseignants/:id", async (ctx) => {
   exige(ctx, "enseignants.ecrire");
   const d = pick(ctx.body, COLS_ENS);
   if (d.nom) d.nom = d.nom.trim().toUpperCase();
-  if (d.service && !SERVICES_PERSO.includes(d.service)) d.service = "autre";
-  nettoyerServices(d);
+  if (d.service && !(await servicesConnus()).includes(d.service)) d.service = "autre";
+  nettoyerServices(d, await servicesConnus());
   // seul un enseignant (service principal ou en plus) est titulaire d'une classe
   if (d.service && d.service !== "enseignant" && !String(d.autres_services || "").split(",").includes("enseignant")) ctx.body.classe_id = null;
   const r = Object.keys(d).length ? await one(...updateSql("app.enseignants", ctx.params.id, d)) : { id: Number(ctx.params.id) };
@@ -2652,7 +2654,50 @@ route("DELETE", "/enseignants/:id", async (ctx) => {
 // ═══ PERSONNEL : toute l'équipe (enseignants compris), absences et congés, salaires ═══
 // Les membres du personnel sont dans app.enseignants (champ « service ») : les enseignants gardent leurs liens
 // avec les classes, matières et emploi du temps ; les autres services n'apparaissent pas dans ces listes.
-const SERVICES_PERSO = ["direction", "administration", "enseignant", "surveillance", "infirmerie", "cantine", "garderie", "entretien", "gardiennage", "transport", "autre"];
+const SERVICES_PERSO = ["direction", "administration", "enseignant", "surveillance", "infirmerie", "cantine", "garderie", "entretien", "gardiennage", "transport", "magasin", "autre"];
+// Fonctions ajoutées par l'école (magasinier, bibliothécaire, coursier…), gardées dans app.etablissement.services_perso.
+let colFonctions = null;
+const assurerFonctions = () => (colFonctions ||= q("alter table app.etablissement add column if not exists services_perso jsonb").catch((e) => { colFonctions = null; throw e; }));
+const fonctionsPerso = async () => {
+  try { await assurerFonctions(); } catch { /* colonne ajoutée par la mise à jour */ }
+  try { const r = await one("select services_perso from app.etablissement order by id limit 1"); return Array.isArray(r?.services_perso) ? r.services_perso : []; } catch { return []; }
+};
+const servicesConnus = async () => [...SERVICES_PERSO, ...(await fonctionsPerso()).map((x) => x.code)];
+route("PUT", "/fonctions", async (ctx) => {
+  exige(ctx, "enseignants.ecrire");
+  try { await assurerFonctions(); } catch { fail(400, "Le logiciel de l'école doit être mis à jour avant d'ajouter des fonctions."); }
+  const avant = await fonctionsPerso();
+  const pris = new Set(SERVICES_PERSO);
+  const liste = []; const demandes = [];
+  for (const x of Array.isArray(ctx.body.liste) ? ctx.body.liste : []) {
+    const nom = String(x?.nom || "").trim().slice(0, 50);
+    if (!nom) continue;
+    let code = avant.some((a) => a.code === x.code) && !pris.has(x.code) ? x.code : `f_${slug(nom) || "fonction"}`.slice(0, 32);
+    for (let i = 2, base = code; pris.has(code); i++) code = `${base}_${i}`;
+    pris.add(code);
+    const f = { code, nom, ic: String(x.ic || "").trim().slice(0, 8) || "👤", poste: String(x.poste || "").trim().slice(0, 60) };
+    liste.push(f);
+    if (x.creer_role) demandes.push(f);
+  }
+  for (const a of avant.filter((a) => !liste.some((x) => x.code === a.code))) {
+    const n = await one("select count(*) as n from app.enseignants where service=$1", [a.code]);
+    if (Number(n.n) > 0) fail(400, `La fonction « ${a.nom} » a encore ${n.n} personne(s). Changez-les de fonction avant de la retirer.`);
+  }
+  await q("update app.etablissement set services_perso=$1::jsonb", [JSON.stringify(liste)]);
+  // Rôle de connexion du même nom, si demandé : ses accès se règlent ensuite dans Paramètres → Rôles.
+  const roles = [];
+  if (demandes.length && peut(ctx.user, "utilisateurs")) {
+    for (const f of demandes) {
+      const code = slug(f.nom);
+      if (!code || tousLesRoles()[code]) continue;
+      await q("insert into app.roles (code, libelle, droits, classe_seule) values ($1,$2,$3::jsonb,false) on conflict (code) do nothing", [code, f.poste || f.nom, JSON.stringify(["eleves.lire"])]);
+      roles.push(f.poste || f.nom);
+    }
+    if (roles.length) await chargerRoles(true);
+  }
+  await journal(ctx, "modification", "fonctions", null, { fonctions: liste.map((x) => x.nom).join(", ") });
+  return { liste, roles };
+});
 const TYPES_ABS_PERSO = ["absence", "retard", "conge", "permission", "maladie", "formation"];
 const peutVoirPersonnel = (u) => peut(u, "personnel.lire") || peut(u, "enseignants.ecrire");
 route("GET", "/personnel", async (ctx) => {

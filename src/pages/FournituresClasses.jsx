@@ -18,7 +18,7 @@ export function ListesParClasse() {
   const peut = s.peut("classes.ecrire");
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
   const fc = useQuery({ queryKey: ["fournitures-classes", s.annee?.id], queryFn: () => api.get("/fournitures-classes", { annee_id: s.annee?.id }) });
-  const arts = useQuery({ queryKey: ["articles"], queryFn: () => api.get("/articles"), enabled: s.peut("finances.lire") });
+  const arts = useQuery({ queryKey: ["articles"], queryFn: () => api.get("/articles"), enabled: s.peut("finances.lire") || s.peut("stock.lire") });
   const [classeId, setClasseId] = useState(null);
   const [items, setItems] = useState([]);
   const [modif, setModif] = useState(false);
