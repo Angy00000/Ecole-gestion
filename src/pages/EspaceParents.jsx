@@ -58,9 +58,9 @@ function Paiements({ d }) {
       </div>
       {frais.length > 0 && <div className="card par-bloc"><h3>Frais</h3>{frais.map((l, i) => { const [t, c] = etat(l); return (
         <div key={i} className="par-ligne"><span className="grow">{libelleLigne(l)}<small>{fcfa(l.paye)} payé sur {fcfa(l.du)}</small></span><span className={`badge ${c}`}>{t}</span></div>); })}</div>}
-      <div className="card par-bloc"><h3>Mensualités</h3>
+      <div className="card par-bloc"><h3>Mensualités, cantine et cours du soir</h3>
         <div className="par-mois">{mois.map((l) => { const [t, c] = etat(l); return (
-          <div key={l.mois} className={`par-m ${c}`}><strong>{moisLong(l.mois)}</strong><span>{fcfa(l.du)}</span><em className={`badge ${c}`}>{t}</em>{l.paye > 0 && l.paye < l.du && <small>reste {fcfa(l.du - l.paye)}</small>}</div>); })}</div>
+          <div key={l.type + l.mois} className={`par-m ${c}`}><strong>{l.type === "mensualite" ? moisLong(l.mois) : libelleLigne(l)}</strong><span>{fcfa(l.du)}</span><em className={`badge ${c}`}>{t}</em>{l.paye > 0 && l.paye < l.du && <small>reste {fcfa(l.du - l.paye)}</small>}</div>); })}</div>
       </div>
       <div className="card par-bloc">
         <button className="par-toggle" onClick={() => setVoir(!voirRecus)}><h3>Reçus ({d.recus.length})</h3>{voirRecus ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</button>

@@ -7,11 +7,17 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, date, initiales, moisLong, moisAbr, enLettres, lienWhatsApp, nombre } from "../lib/format";
 import { Select, Spinner, ErrorBox, Empty, PageHead } from "../components/ui";
+import { useActivite, ChoixActivite, BandeauActivite, ACTIVITES } from "../components/Activite";
 import Partager from "../components/Partager";
 
 const moisDe = (a) => { const out = []; if (!a) return out; const d = new Date(a.debut); d.setDate(1); const f = new Date(a.fin); while (d <= f) { out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); d.setMonth(d.getMonth() + 1); } return out; };
 
 // « Mois seul » : uniquement la mensualité du mois, sans les retards ni les frais d'inscription.
+// Libellé d'une ligne mensuelle : scolarité, cantine ou cours du soir, chacun à part.
+const SERV = { mensualite: "Mensualité", cantine_mois: "Cantine", cours_soir: "Cours du soir" };
+const libMois = (t, m) => `${SERV[t] || "Mensualité"} ${moisLong(m)}`;
+// Lignes du mois facturé (anciennes factures sans détail : une seule ligne « Mensualité »).
+const lignesMois = (r) => (r.details_mois?.length ? r.details_mois : r.du_mois > 0 ? [{ type: "mensualite", du: r.du_mois, paye: r.paye_mois, reste: r.reste_mois }] : []);
 export const selonContenu = (r, seul) => (seul ? { ...r, details_retards: [], details_frais: [], arrieres: 0, frais_reste: 0, total: r.reste_mois } : r);
 const ContenuFacture = ({ seul, onChange }) => (
   <div className="seg" role="radiogroup" aria-label="Contenu de la facture">
@@ -22,8 +28,8 @@ const ContenuFacture = ({ seul, onChange }) => (
 
 export const messageFacture = (r, etab, mois) => {
   const L = [];
-  if (r.reste_mois) L.push(`- Mensualité ${moisLong(mois)} : ${fcfa(r.reste_mois)}${r.paye_mois ? ` (payé ${fcfa(r.paye_mois)} sur ${fcfa(r.du_mois)})` : ""}`);
-  (r.details_retards || []).forEach((d) => L.push(`- Retard ${moisLong(d.mois)} : ${fcfa(d.reste)}${d.paye ? ` (payé ${fcfa(d.paye)} sur ${fcfa(d.du)})` : ""}`));
+  lignesMois(r).filter((d) => d.reste > 0).forEach((d) => L.push(`- ${libMois(d.type, mois)} : ${fcfa(d.reste)}${d.paye ? ` (payé ${fcfa(d.paye)} sur ${fcfa(d.du)})` : ""}`));
+  (r.details_retards || []).forEach((d) => L.push(`- Retard ${libMois(d.type, d.mois).toLowerCase()} : ${fcfa(d.reste)}${d.paye ? ` (payé ${fcfa(d.paye)} sur ${fcfa(d.du)})` : ""}`));
   (r.details_frais || []).forEach((d) => L.push(`- ${d.libelle} : reste ${fcfa(d.reste)}${d.paye ? ` (payé ${fcfa(d.paye)} sur ${fcfa(d.du)})` : ""}`));
   return `Bonjour ${r.parent || ""}, voici la facture de ${moisLong(mois)} pour ${r.prenom} ${r.nom} (${r.classe}) — ${etab.nom}.\n${L.join("\n")}\nTotal à payer : ${fcfa(r.total)}.\nMerci de régler au secrétariat (espèces, Wave ou Orange Money). Facture n° ${r.numero}.`;
 };
@@ -42,15 +48,18 @@ export default function Factures() {
   const [seul, setSeul] = useState(false);
   const [q, setQ] = useState("");
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
-  const { data, isLoading, error } = useQuery({ queryKey: ["factures", m, classe, s.annee?.id], queryFn: () => api.get("/factures", { mois: m, classe_id: classe, annee_id: s.annee?.id }), enabled: !!m });
+  const [act, setAct] = useActivite();
+  const { data, isLoading, error } = useQuery({ queryKey: ["factures", m, classe, s.annee?.id, act], queryFn: () => api.get("/factures", { mois: m, classe_id: classe, annee_id: s.annee?.id, activite: act }), enabled: !!m });
   const rows = (data?.rows || []).map((r) => selonContenu(r, seul)).filter((r) => (tous || r.total > 0) && (!q || `${r.nom} ${r.prenom} ${r.matricule}`.toLowerCase().includes(q.toLowerCase())));
-  const imprimer = (eleve) => nav(`/factures/imprimer?mois=${m}${classe ? `&classe=${classe}` : ""}${eleve ? `&eleve=${eleve}` : ""}${tous ? "&tous=1" : ""}${seul ? "&seul=1" : ""}`);
+  const imprimer = (eleve) => nav(`/factures/imprimer?mois=${m}${act !== "ecole" ? `&activite=${act}` : ""}${classe ? `&classe=${classe}` : ""}${eleve ? `&eleve=${eleve}` : ""}${tous ? "&tous=1" : ""}${seul ? "&seul=1" : ""}`);
   const totalVue = seul ? (data?.rows || []).reduce((t, r) => t + r.reste_mois, 0) : data?.total;
   const aPayerVue = seul ? (data?.rows || []).filter((r) => r.reste_mois > 0).length : data?.a_payer;
 
   return (
     <>
-      <PageHead title="Factures mensuelles" sub={`Mois en cours et mois passés uniquement — ${moisLong(m)}`}>
+      <BandeauActivite act={act} />
+      <PageHead title={act === "ecole" ? "Factures de l'école" : `Factures — ${ACTIVITES[act].nom}`} sub={`Mois en cours et mois passés uniquement — ${moisLong(m)}`}>
+        <ChoixActivite value={act} onChange={setAct} />
         {rows.length > 0 && <button className="btn primary" onClick={() => imprimer()}><Printer size={17} />Imprimer {rows.length} facture{rows.length > 1 ? "s" : ""}</button>}
       </PageHead>
       {data && (
@@ -95,7 +104,7 @@ export default function Factures() {
   );
 }
 
-function Facture({ r, mois, etab }) {
+function Facture({ r, mois, etab, act = "ecole" }) {
   return (
     <article className="ticket facture" data-dest={r.inscription_id}>
       <header className="t-head">
@@ -104,7 +113,7 @@ function Facture({ r, mois, etab }) {
           <span>{etab.autorisation && `Autorisation ${etab.autorisation}`}{etab.ninea && ` · NINEA ${etab.ninea}`}{etab.rccm && ` · RCCM ${etab.rccm}`}</span></div>
       </header>
       <div className="t-title">
-        <div><h1>Facture</h1><span className="t-copy">Mois de {moisLong(mois)}</span></div>
+        <div><h1>{act === "ecole" ? "Facture" : `Facture ${ACTIVITES[act].nom.toLowerCase()}`}</h1><span className="t-copy">Mois de {moisLong(mois)}</span></div>
         <div className="t-num"><span>N°</span><strong>{r.numero}</strong></div>
       </div>
       <dl className="t-info">
@@ -116,8 +125,8 @@ function Facture({ r, mois, etab }) {
       <table className="t-lines">
         <thead><tr><th>Désignation</th><th>Montant</th></tr></thead>
         <tbody>
-          {r.du_mois > 0 && <tr><td>Mensualité {moisLong(mois)}{r.paye_mois > 0 ? <small className="t-sub">payé {fcfa(r.paye_mois)} sur {fcfa(r.du_mois)}</small> : null}</td><td>{fcfa(r.reste_mois)}</td></tr>}
-          {(r.details_retards || []).map((d) => <tr key={d.mois}><td>Retard — mensualité {moisLong(d.mois)}{d.paye > 0 ? <small className="t-sub">payé {fcfa(d.paye)} sur {fcfa(d.du)}</small> : null}</td><td>{fcfa(d.reste)}</td></tr>)}
+          {lignesMois(r).map((d) => <tr key={`m-${d.type}`}><td>{libMois(d.type, mois)}{d.paye > 0 ? <small className="t-sub">payé {fcfa(d.paye)} sur {fcfa(d.du)}</small> : null}</td><td>{fcfa(d.reste)}</td></tr>)}
+          {(r.details_retards || []).map((d) => <tr key={`${d.mois}-${d.type}`}><td>Retard — {libMois(d.type, d.mois).toLowerCase()}{d.paye > 0 ? <small className="t-sub">payé {fcfa(d.paye)} sur {fcfa(d.du)}</small> : null}</td><td>{fcfa(d.reste)}</td></tr>)}
           {(r.details_frais || []).map((d) => <tr key={d.type}><td>{d.libelle}{d.paye > 0 ? <small className="t-sub">payé {fcfa(d.paye)} sur {fcfa(d.du)}</small> : <small className="t-sub">non payé</small>}</td><td>{fcfa(d.reste)}</td></tr>)}
           {r.total === 0 && <tr><td>Aucun montant dû pour ce mois. Merci !</td><td>0 F</td></tr>}
         </tbody>
@@ -137,7 +146,8 @@ export function FacturesImpression() {
   const [p, setP] = useSearchParams();
   const mois = p.get("mois"), tous = p.get("tous") === "1", seul = p.get("seul") === "1";
   const changerSeul = (v) => { const n = new URLSearchParams(p); if (v) n.set("seul", "1"); else n.delete("seul"); setP(n, { replace: true }); };
-  const { data, isLoading, error } = useQuery({ queryKey: ["factures", mois, p.get("classe") || "", p.get("eleve") || "", s.annee?.id], queryFn: () => api.get("/factures", { mois, classe_id: p.get("classe"), eleve_id: p.get("eleve"), annee_id: s.annee?.id }) });
+  const act = ACTIVITES[p.get("activite")] ? p.get("activite") : "ecole";
+  const { data, isLoading, error } = useQuery({ queryKey: ["factures", mois, p.get("classe") || "", p.get("eleve") || "", s.annee?.id, act], queryFn: () => api.get("/factures", { mois, classe_id: p.get("classe"), eleve_id: p.get("eleve"), annee_id: s.annee?.id, activite: act }) });
   if (isLoading) return <Spinner />;
   if (error) return <div style={{ padding: 32 }}><ErrorBox error={error} /></div>;
   const rows = data.rows.map((r) => selonContenu(r, seul)).filter((r) => tous || p.get("eleve") || r.total > 0);
@@ -152,7 +162,7 @@ export function FacturesImpression() {
           destinataires={rows.map((r) => ({ cle: r.inscription_id, nom: `${r.nom} ${r.prenom}`, telephone: r.telephone, eleve_id: r.eleve_id, fichier: `Facture-${mois}-${r.nom}-${r.prenom}`, message: messageFacture(r, s.etablissement, mois) }))} />}
         <button className="btn primary" onClick={() => window.print()}><Printer size={17} />Imprimer</button>
       </div>
-      <div className="tickets">{rows.map((r) => <Facture key={r.inscription_id} r={r} mois={mois} etab={s.etablissement} />)}</div>
+      <div className="tickets">{rows.map((r) => <Facture key={r.inscription_id} r={r} mois={mois} etab={s.etablissement} act={act} />)}</div>
     </div>
   );
 }

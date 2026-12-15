@@ -49,8 +49,10 @@ const humanize = (m) => {
 };
 
 // ── Erreurs & réponses ────────────────────────────────────────────────────
-class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
-const fail = (status, message) => { throw new HttpError(status, message); };
+class HttpError extends Error { constructor(status, message, data) { super(message); this.status = status; this.data = data; } }
+const fail = (status, message, data) => { throw new HttpError(status, message, data); };
+// Nom ou prénom comparés sans tenir compte des majuscules, des espaces en trop ni des accents simples.
+const NORM = (col) => `translate(lower(regexp_replace(trim(${col}), '\\s+', ' ', 'g')), 'éèêëàâäîïôöûüùç', 'eeeeaaaiioouuuc')`;
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
@@ -143,7 +145,9 @@ const sansArgent = (ctx, row) => {
 const classesAutorisees = async (ctx) => {
   if (!ctx.user?.classe_seule || ctx.user.role === "admin") return null;
   if (ctx._classes) return ctx._classes;
-  const rows = await q("select c.id from app.classes c join app.enseignants e on e.id=c.titulaire_id where e.utilisateur_id=$1", [ctx.user.id]);
+  // Sa classe (titulaire) + les autres classes auxquelles la direction lui a donné accès (ex. maître qui a deux classes).
+  const rows = await q(`select c.id from app.classes c join app.enseignants e on e.id=c.titulaire_id where e.utilisateur_id=$1
+    union select ac.classe_id from app.acces_classes ac join app.enseignants e on e.id=ac.enseignant_id where e.utilisateur_id=$1`, [ctx.user.id]);
   return (ctx._classes = rows.map((x) => x.id));
 };
 const verifierClasse = async (ctx, classeId) => {
@@ -573,27 +577,28 @@ route("GET", "/dashboard", async (ctx) => {
     [`select e.id, e.matricule, e.nom, e.prenom, e.sexe, c.nom as classe, c.cycle, i.date_inscription, i.type
       from app.inscriptions i join app.eleves e on e.id=i.eleve_id join app.classes c on c.id=i.classe_id
       where i.annee_id=$1${filtre} order by i.created_at desc limit 6`, [annee]],
-    [`select coalesce(sum(r.montant) filter (where r.date_paiement=current_date),0) as jour,
-        coalesce(sum(r.montant) filter (where date_trunc('month',r.date_paiement)=date_trunc('month',current_date)),0) as mois,
-        coalesce(sum(r.montant),0) as annee,
-        count(*) filter (where r.date_paiement=current_date) as nb_jour,
-        (select coalesce(sum(d.montant),0) from app.depenses d where date_trunc('month',d.date_depense)=date_trunc('month',current_date)) as depenses_mois
-      from app.recus r join app.inscriptions i on i.id=r.inscription_id
-      where i.annee_id=$1 and not r.annule`, [annee]],
+    // Chiffres de l'école seule : la cantine et les cours du soir ont leurs propres espaces.
+    [`select coalesce(sum(p.montant) filter (where r.date_paiement=current_date),0) as jour,
+        coalesce(sum(p.montant) filter (where date_trunc('month',r.date_paiement)=date_trunc('month',current_date)),0) as mois,
+        coalesce(sum(p.montant),0) as annee,
+        count(distinct r.id) filter (where r.date_paiement=current_date) as nb_jour,
+        (select coalesce(sum(d.montant),0) from app.depenses d where d.activite='ecole' and date_trunc('month',d.date_depense)=date_trunc('month',current_date)) as depenses_mois
+      from app.paiements p join app.recus r on r.id=p.recu_id join app.inscriptions i on i.id=r.inscription_id
+      where i.annee_id=$1 and not r.annule and ${condAct("ecole")}`, [annee]],
     [`select r.id, r.numero, r.montant, r.mode, r.date_paiement, e.id as eleve_id, e.nom, e.prenom,
         (select string_agg(distinct p.type, ',') from app.paiements p where p.recu_id=r.id) as types
       from app.recus r join app.inscriptions i on i.id=r.inscription_id join app.eleves e on e.id=i.eleve_id
       where i.annee_id=$1 and not r.annule order by r.created_at desc limit 6`, [annee]],
-    [`select to_char(d, 'YYYY-MM') as mois, coalesce(sum(r.montant),0) as montant
+    [`select to_char(d, 'YYYY-MM') as mois, coalesce((select sum(p.montant) from app.paiements p join app.recus r on r.id=p.recu_id
+        where date_trunc('month', r.date_paiement)=d and not r.annule and ${condAct("ecole")}),0) as montant
       from generate_series(date_trunc('month', current_date) - interval '5 months', date_trunc('month', current_date), interval '1 month') d
-      left join app.recus r on date_trunc('month', r.date_paiement)=d and not r.annule
-      group by d order by d`],
+      order by d`],
   ]);
   let impayes = null;
   if (voitFinances) {
     // Retards = jusqu'au mois précédent (le mois en cours n'est pas encore en retard).
     const d = new Date(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() - 1);
-    const r = await one(`select coalesce(sum(reste),0) as total, count(*) filter (where reste > 0) as eleves from (${SQL_IMPAYES}) x`, [annee, d.toISOString().slice(0, 10)]);
+    const r = await one(`select coalesce(sum(v),0) as total, count(*) filter (where v > 0) as eleves from (select ${resteAct("ecole")} as v from (${SQL_IMPAYES}) x) y`, [annee, d.toISOString().slice(0, 10)]);
     impayes = r;
   }
   // Documents officiels (Paramètres → Archives) : expirés, expirent dans 60 jours, essentiels manquants
@@ -726,6 +731,15 @@ route("POST", "/eleves", async (ctx) => {
   e.matricule = ctx.body.eleve.matricule?.trim() || await prochainMatricule(annee);
   e.nom = e.nom.trim().toUpperCase();
   e.prenom = e.prenom.trim();
+  // Pas de doublon d'élève : même nom et prénom (et même date de naissance si elle est connue des deux côtés), sauf homonyme confirmé.
+  if (!ctx.body.confirmer_doublon) {
+    const deja = await one(`select e.id, e.matricule, e.nom, e.prenom, c.nom as classe, i.statut from app.eleves e
+        left join app.inscriptions i on i.eleve_id=e.id and i.annee_id=$4 left join app.classes c on c.id=i.classe_id
+      where ${NORM("e.nom")} = ${NORM("$1")} and ${NORM("e.prenom")} = ${NORM("$2")}
+        and (e.date_naissance is null or $3::date is null or e.date_naissance = $3::date)
+      order by (i.statut='active') desc nulls last limit 1`, [e.nom, e.prenom, e.date_naissance || null, annee]);
+    if (deja) fail(409, `${deja.prenom} ${deja.nom} existe déjà (matricule ${deja.matricule}${deja.classe ? `, ${deja.classe}` : ""}${deja.statut && deja.statut !== "active" ? `, ${deja.statut}` : ""}). Si c'est le même enfant, ouvrez sa fiche (changement de classe, réinscription) au lieu d'en créer une nouvelle.`, { doublon: { eleve_id: deja.id, matricule: deja.matricule, classe: deja.classe } });
+  }
   const k = Object.keys(e);
   const r = await one(
     `with e as (insert into app.eleves (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning *),
@@ -817,14 +831,32 @@ route("PUT", "/inscriptions/:id", async (ctx) => {
 
 // ═══ FINANCES ══════════════════════════════════════════════════════════════
 const MODES = ["especes", "wave", "orange_money", "cheque", "virement"];
-const TYPES_LIGNE = ["inscription", "uniforme", "tenue_sport", "cantine", "mensualite", "fournitures", "cours_vacances", "transport", "autre", "cours_soir", "cotisation", "cantine_jour", "article"];
-const TYPES_MOIS = ["mensualite", "cours_soir"];
+const TYPES_LIGNE = ["inscription", "uniforme", "tenue_sport", "cantine", "mensualite", "fournitures", "cours_vacances", "transport", "autre", "cours_soir", "cotisation", "cantine_jour", "article", "cantine_mois"];
+// Paiements mensuels, chacun suivi à part : scolarité (« mensualite »), cantine du mois, cours du soir du mois.
+const TYPES_MOIS = ["mensualite", "cantine_mois", "cours_soir"];
+const LISTE_MOIS = "('mensualite','cantine_mois','cours_soir')";
+// Activités gérées à part : l'école d'un côté, la cantine et les cours du soir de l'autre (chiffre d'affaires, caisse,
+// dépenses, rapports et impayés séparés). Un même reçu peut mélanger les activités : chaque ligne compte pour la sienne.
+const ACTS_GESTION = ["ecole", "cantine", "cours_soir"];
+const TYPES_ACT = { cantine: ["cantine", "cantine_mois", "cantine_jour"], cours_soir: ["cours_soir"] };
+const actGestion = (v) => (ACTS_GESTION.includes(v) ? v : "ecole");
+const condAct = (a, col = "p.type") => a === "ecole"
+  ? `${col} not in ('cantine','cantine_mois','cantine_jour','cours_soir')`
+  : `${col} in (${TYPES_ACT[a].map((t) => `'${t}'`).join(",")})`;
+// Reste à payer d'une ligne de SQL_IMPAYES (alias x) pour une activité.
+const resteAct = (a) => a === "cantine" ? "(coalesce((x.reste_par_service->>'cantine_mois')::int,0) + x.frais_cantine_reste)"
+  : a === "cours_soir" ? "coalesce((x.reste_par_service->>'cours_soir')::int,0)"
+  : "(x.reste - coalesce((x.reste_par_service->>'cantine_mois')::int,0) - coalesce((x.reste_par_service->>'cours_soir')::int,0) - x.frais_cantine_reste)";
+// Part due de chaque service pour une inscription et un mois. Donne v(type, du, sous).
+const PARTS_MOIS = (ins, d) => `cross join lateral (select coalesce(app.du_mois(${ins}, ${d}),0) as tot, app.du_cantine(${ins}, ${d}) as c, app.du_soir(${ins}, ${d}) as s) zz
+    cross join lateral (values ('mensualite', zz.tot - zz.c - zz.s, 0), ('cantine_mois', zz.c, 1), ('cours_soir', zz.s, 2)) v(type, du, sous)`;
 
 // Reste à payer par inscription, mois échus jusqu'à $2 (date). Paramètres : $1 année.
 const SQL_IMPAYES = `
   with ins as (
     select i.id, i.eleve_id, i.classe_id, i.cantine,
-      case when i.inscription_offerte then 0 else greatest(c.frais_inscription - i.reduction_inscription, 0) end + case when i.uniforme then c.uniforme else 0 end + case when i.tenue_sport then c.tenue_sport else 0 end + case when i.cantine then c.frais_cantine else 0 end as frais
+      case when i.inscription_offerte then 0 else greatest(c.frais_inscription - i.reduction_inscription, 0) end + case when i.uniforme then c.uniforme else 0 end + case when i.tenue_sport then c.tenue_sport else 0 end + case when i.cantine then c.frais_cantine else 0 end as frais,
+      case when i.cantine then c.frais_cantine else 0 end as frais_cantine
     from app.inscriptions i join app.classes c on c.id=i.classe_id
     where i.annee_id=$1 and i.statut='active'),
   m as (select d from app.mois_annee($1) d where d <= $2::date),
@@ -833,15 +865,18 @@ const SQL_IMPAYES = `
     from app.paiements p join app.recus r on r.id=p.recu_id and not r.annule
     group by 1,2,3),
   lignes as (
-    select ins.id, m.d, app.du_mois(ins.id, m.d) as du,
-      coalesce((select montant from pay where pay.inscription_id=ins.id and pay.type='mensualite' and pay.mois=m.d),0) as paye
-    from ins cross join m)
+    select ins.id, m.d, v.type, v.du,
+      coalesce((select montant from pay where pay.inscription_id=ins.id and pay.type=v.type and pay.mois=m.d),0) as paye
+    from ins cross join m ${PARTS_MOIS("ins.id", "m.d")})
   select ins.id as inscription_id, ins.eleve_id, ins.classe_id, ins.cantine, ins.frais,
     coalesce((select sum(montant) from pay where pay.inscription_id=ins.id and pay.type in ('inscription','uniforme','tenue_sport','cantine')),0) as frais_payes,
     coalesce((select sum(du) from lignes l where l.id=ins.id),0) as mens_dues,
     coalesce((select sum(least(paye,du)) from lignes l where l.id=ins.id),0) as mens_payees,
-    coalesce((select count(*) from lignes l where l.id=ins.id and l.du > l.paye),0) as mois_impayes,
-    (select string_agg(to_char(l.d,'YYYY-MM'), ',' order by l.d) from lignes l where l.id=ins.id and l.du > l.paye) as liste_mois,
+    coalesce((select count(distinct l.d) from lignes l where l.id=ins.id and l.du > l.paye),0) as mois_impayes,
+    (select string_agg(distinct to_char(l.d,'YYYY-MM'), ',' order by to_char(l.d,'YYYY-MM')) from lignes l where l.id=ins.id and l.du > l.paye) as liste_mois,
+    greatest(ins.frais_cantine - coalesce((select sum(montant) from pay where pay.inscription_id=ins.id and pay.type='cantine'),0), 0) as frais_cantine_reste,
+    (select json_object_agg(t.type, t.mois) from (select l.type, string_agg(to_char(l.d,'YYYY-MM'), ',' order by l.d) as mois from lignes l where l.id=ins.id and l.du > l.paye group by l.type) t) as mois_par_service,
+    (select json_object_agg(t.type, t.reste) from (select l.type, sum(greatest(l.du - l.paye, 0)) as reste from lignes l where l.id=ins.id group by l.type having sum(greatest(l.du - l.paye, 0)) > 0) t) as reste_par_service,
     greatest(ins.frais - coalesce((select sum(montant) from pay where pay.inscription_id=ins.id and pay.type in ('inscription','uniforme','tenue_sport','cantine')),0), 0)
       + coalesce((select sum(greatest(du - paye, 0)) from lignes l where l.id=ins.id),0) as reste
   from ins`;
@@ -852,15 +887,16 @@ const situation = async (inscriptionId, exclure = 0) => {
       from app.inscriptions i join app.classes c on c.id=i.classe_id join app.annees a on a.id=i.annee_id where i.id=$1`, [inscriptionId]],
     [`with i as (select i.*, c.frais_inscription, c.uniforme as prix_uniforme, c.tenue_sport as prix_tenue, c.frais_cantine from app.inscriptions i join app.classes c on c.id=i.classe_id where i.id=$1),
       pay as (select p.type, p.mois, sum(p.montant) as m from app.paiements p join app.recus r on r.id=p.recu_id and not r.annule where p.inscription_id=$1 and r.id <> $2 group by 1,2)
-      select 'frais' as groupe, x.code as type, null::text as mois, x.ordre, x.du, coalesce((select sum(m) from pay where pay.type=x.code),0) as paye
+      select 'frais' as groupe, x.code as type, null::text as mois, x.ordre, x.du, coalesce((select sum(m) from pay where pay.type=x.code),0) as paye, 0 as sous
       from i, lateral (values ('inscription', 1, case when i.inscription_offerte then 0 else greatest(i.frais_inscription - i.reduction_inscription, 0) end), ('uniforme', 2, case when i.uniforme then i.prix_uniforme else 0 end), ('tenue_sport', 3, case when i.tenue_sport then i.prix_tenue else 0 end), ('cantine', 4, case when i.cantine then i.frais_cantine else 0 end)) x(code, ordre, du)
       where x.du > 0 or exists (select 1 from pay where pay.type=x.code)
       union all
-      select 'mois', 'mensualite', to_char(d,'YYYY-MM'), 10, app.du_mois($1, d), coalesce((select m from pay where pay.type='mensualite' and pay.mois=d),0)
-      from app.mois_annee((select annee_id from i)) d
+      select 'mois', v.type, to_char(d,'YYYY-MM'), 10, v.du, coalesce((select m from pay where pay.type=v.type and pay.mois=d),0), v.sous
+      from app.mois_annee((select annee_id from i)) d ${PARTS_MOIS("$1", "d")}
+      where v.type = 'mensualite' or v.du > 0 or exists (select 1 from pay where pay.type=v.type and pay.mois=d)
       union all
-      select 'autre', p.type, null, 20, 0, sum(p.m) from pay p where p.type not in ('inscription','uniforme','tenue_sport','cantine','mensualite') group by p.type
-      order by 4, 3`, [inscriptionId, exclure || 0]],
+      select 'autre', p.type, null, 20, 0, sum(p.m), 0 from pay p where p.type not in ('inscription','uniforme','tenue_sport','cantine','mensualite','cantine_mois','cours_soir') or (p.type='cours_soir' and p.mois is null) group by p.type
+      order by 4, 3, 7`, [inscriptionId, exclure || 0]],
   ]);
   if (!ins) fail(404, "Inscription introuvable.");
   const mois = new Date().toISOString().slice(0, 7);
@@ -879,7 +915,7 @@ route("PUT", "/inscriptions/:id/mois-retires", async (ctx) => {
   if (!/^\d{4}-\d{2}$/.test(mois || "")) fail(400, "Mois invalide.");
   if (retirer) {
     const p = await one(`select coalesce(sum(pa.montant),0) as m from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
-      where pa.inscription_id=$1 and pa.type='mensualite' and pa.mois=$2::date`, [ctx.params.id, `${mois}-01`]);
+      where pa.inscription_id=$1 and pa.type in ${LISTE_MOIS} and pa.mois=$2::date`, [ctx.params.id, `${mois}-01`]);
     if (p.m > 0) fail(400, "Ce mois a déjà été payé (en partie ou en totalité) : retirez d'abord la ligne du reçu.");
   }
   const r = await one(`update app.inscriptions set mois_retires = case when $3::boolean
@@ -966,14 +1002,14 @@ const verifierDejaPaye = async (inscriptionId, lignes, exclure = 0) => {
   const sit = await situation(inscriptionId, exclure);
   const cumul = {};
   for (const l of lignes) {
-    const estMois = l.type === "mensualite", estFrais = ["inscription", "uniforme", "tenue_sport", "cantine"].includes(l.type);
+    const estMois = TYPES_MOIS.includes(l.type), estFrais = ["inscription", "uniforme", "tenue_sport", "cantine"].includes(l.type);
     if (!estMois && !estFrais) continue;
     const s = sit.lignes.find((x) => x.type === l.type && (estMois ? x.mois === l.mois : true));
-    if (!s) continue;
+    if (!s || (estMois && l.type !== "mensualite" && !s.du)) continue;
     const k = `${l.type}|${l.mois || ""}`;
     cumul[k] = (cumul[k] || 0) + Number(l.montant);
     const reste = Math.max(s.du - s.paye, 0);
-    const nom = estMois ? `La mensualité de ${["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(l.mois.slice(5, 7)) - 1]} ${l.mois.slice(0, 4)}` : ({ inscription: "Le droit d'inscription", uniforme: "L'uniforme", tenue_sport: "La tenue de sport", cantine: "L'inscription cantine" })[l.type];
+    const nom = estMois ? `${({ mensualite: "La mensualité", cantine_mois: "La cantine", cours_soir: "Le cours du soir" })[l.type]} de ${["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"][Number(l.mois.slice(5, 7)) - 1]} ${l.mois.slice(0, 4)}` : ({ inscription: "Le droit d'inscription", uniforme: "L'uniforme", tenue_sport: "La tenue de sport", cantine: "L'inscription cantine" })[l.type];
     if (reste === 0) fail(400, `${nom} est déjà entièrement payé(e).`);
     if (cumul[k] > reste) fail(400, `${nom} : il ne reste que ${reste} F à payer.`);
   }
@@ -1024,7 +1060,8 @@ route("GET", "/encaissement-groupe", async (ctx) => {
   if (!TYPES_LIGNE.includes(type) || type === "article") fail(400, "Choisissez ce qui est payé.");
   const p = [annee]; const w = ["i.annee_id=$1", "i.statut='active'"];
   if (ctx.query.classe_id) { p.push(Number(ctx.query.classe_id)); w.push(`i.classe_id=$${p.length}`); }
-  if (type === "cours_soir") w.push("i.cours_soir");
+  if (type === "cours_soir") w.push("(i.cours_soir or i.cours_soir_fin is not null)");
+  if (type === "cantine_mois") w.push("(i.cantine or i.cantine_fin is not null)");
   const base = `select i.id as inscription_id, e.id as eleve_id, e.nom, e.prenom, e.sexe, e.matricule, c.nom as classe, c.cycle, c.ordre`;
   const from = `from app.inscriptions i join app.eleves e on e.id=i.eleve_id join app.classes c on c.id=i.classe_id join app.annees a on a.id=i.annee_id
     where ${w.join(" and ")} order by c.ordre, e.nom, e.prenom`;
@@ -1034,7 +1071,7 @@ route("GET", "/encaissement-groupe", async (ctx) => {
     if (!mois.length) fail(400, "Choisissez au moins un mois.");
     if (mois.length > 12) fail(400, "12 mois au maximum.");
     p.push(mois.map((m) => `${m}-01`).join(","));
-    const du = type === "mensualite" ? "app.du_mois(i.id, d)" : "nullif(a.frais_cours_soir, 0)";
+    const du = `app.du_type(i.id, d, '${type}')`;
     return q(`${base},
       (select json_agg(json_build_object('mois', to_char(d,'YYYY-MM'), 'du', ${du},
          'paye', coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
@@ -1085,7 +1122,11 @@ route("GET", "/factures", async (ctx) => {
       coalesce(nullif(trim(coalesce(e.mere_prenom,'')||' '||coalesce(e.mere_nom,'')),''), nullif(trim(coalesce(e.pere_prenom,'')||' '||coalesce(e.pere_nom,'')),''), e.tuteur_nom) as parent,
       app.du_mois(x.inscription_id, $2::date) as du_mois,
       coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
-        where pa.inscription_id=x.inscription_id and pa.type='mensualite' and pa.mois=$2::date),0) as paye_mois,
+        where pa.inscription_id=x.inscription_id and pa.type in ${LISTE_MOIS} and pa.mois=$2::date),0) as paye_mois,
+      (select json_agg(json_build_object('type', v.type, 'du', v.du, 'paye', least(v.p, v.du), 'reste', greatest(v.du - v.p, 0)) order by v.sous)
+        from (select v.*, coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
+          where pa.inscription_id=x.inscription_id and pa.type=v.type and pa.mois=$2::date),0) as p
+          from (select 1) one ${PARTS_MOIS("x.inscription_id", "$2::date")}) v where v.du > 0) as details_mois,
       exists (select 1 from app.mois_annee($1) d where d = $2::date) as mois_dans_annee
     from (${SQL_IMPAYES}) x join app.eleves e on e.id=x.eleve_id join app.classes c on c.id=x.classe_id
     where ${w.join(" and ")} order by c.ordre, e.nom, e.prenom`, p);
@@ -1109,23 +1150,40 @@ route("GET", "/factures", async (ctx) => {
           (select coalesce(json_object_agg(t, m), '{}') from (select pa.type as t, sum(pa.montant) as m from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
             where pa.inscription_id=i.id and pa.type in ('inscription','uniforme','tenue_sport','cantine') group by pa.type) z) as payes
         from app.inscriptions i join app.classes c on c.id=i.classe_id where i.id = any($1::int[])`, [ids]],
-      [`select i.id, to_char(d,'YYYY-MM') as mois, app.du_mois(i.id, d) as du,
+      [`select * from (select i.id, to_char(d,'YYYY-MM') as mois, v.type, v.sous, v.du,
           coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
-            where pa.inscription_id=i.id and pa.type='mensualite' and pa.mois=d),0) as paye
-        from app.inscriptions i cross join app.mois_annee($2) d
-        where i.id = any($1::int[]) and d < $3::date and app.du_mois(i.id, d) > coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule
-            where pa.inscription_id=i.id and pa.type='mensualite' and pa.mois=d),0)
-        order by i.id, d`, [ids, annee, m1]],
+            where pa.inscription_id=i.id and pa.type=v.type and pa.mois=d),0) as paye
+        from app.inscriptions i cross join app.mois_annee($2) d ${PARTS_MOIS("i.id", "d")}
+        where i.id = any($1::int[]) and d < $3::date and v.du > 0) z where z.du > z.paye
+        order by z.id, z.mois, z.sous`, [ids, annee, m1]],
     ]);
     const LIB = { inscription: "Droit d'inscription", uniforme: "Uniforme", tenue_sport: "Tenue de sport", cantine: "Inscription cantine" };
     out.forEach((r) => {
       const f = frais.find((x) => x.id === r.inscription_id);
       r.details_frais = f ? Object.keys(LIB).map((t) => ({ type: t, libelle: LIB[t], du: f[`du_${t}`], paye: Math.min(f.payes?.[t] || 0, f[`du_${t}`]) }))
         .filter((x) => x.du > x.paye).map((x) => ({ ...x, reste: x.du - x.paye })) : [];
-      r.details_retards = retards.filter((x) => x.id === r.inscription_id).map((x) => ({ mois: x.mois, du: x.du, paye: x.paye, reste: x.du - x.paye }));
+      r.details_retards = retards.filter((x) => x.id === r.inscription_id).map((x) => ({ mois: x.mois, type: x.type, du: x.du, paye: x.paye, reste: x.du - x.paye }));
+      r.details_mois = (r.details_mois || []).filter((x) => x.reste > 0 || x.paye > 0);
     });
   }
-  return { mois: ctx.query.mois, rows: out, total: out.reduce((t, r) => t + r.total, 0), a_payer: out.filter((r) => r.total > 0).length };
+  // Factures séparées : école par défaut, ou cantine / cours du soir (?activite=…), chacune avec ses seules lignes.
+  const act = ctx.query.activite === "tout" ? null : actGestion(ctx.query.activite);
+  if (act) {
+    const garde = (t) => act === "cantine" ? ["cantine", "cantine_mois"].includes(t) : act === "cours_soir" ? t === "cours_soir" : !["cantine", "cantine_mois", "cours_soir"].includes(t);
+    const somme = (l, k) => l.reduce((t, x) => t + (Number(x[k]) || 0), 0);
+    out.forEach((r) => {
+      r.details_mois = (r.details_mois || []).filter((x) => garde(x.type));
+      r.details_retards = (r.details_retards || []).filter((x) => garde(x.type));
+      r.details_frais = (r.details_frais || []).filter((x) => garde(x.type));
+      r.du_mois = somme(r.details_mois, "du"); r.paye_mois = somme(r.details_mois, "paye"); r.reste_mois = somme(r.details_mois, "reste");
+      r.arrieres = somme(r.details_retards, "reste"); r.frais_reste = somme(r.details_frais, "reste");
+      r.total = r.reste_mois + r.arrieres + r.frais_reste; r.reste = r.total;
+      r.mois_retard = [...new Set(r.details_retards.map((x) => x.mois))];
+      if (act !== "ecole") r.numero = `${r.numero}-${act === "cantine" ? "C" : "S"}`;
+    });
+  }
+  const garder = act && act !== "ecole" ? out.filter((r) => r.du_mois > 0 || r.total > 0) : out;
+  return { mois: ctx.query.mois, activite: act || "tout", rows: garder, total: garder.reduce((t, r) => t + r.total, 0), a_payer: garder.filter((r) => r.total > 0).length };
 });
 
 
@@ -1222,9 +1280,23 @@ route("GET", "/impayes", async (ctx) => {
       (select count(*) from app.relances rl where rl.inscription_id=x.inscription_id)::int as nb_relances
     from (${SQL_IMPAYES}) x join app.eleves e on e.id=x.eleve_id join app.classes c on c.id=x.classe_id
     where ${where.join(" and ")} order by x.reste desc, e.nom`, p);
+  // Par défaut : l'école seule. La cantine et les cours du soir ont leurs propres impayés (?activite=cantine|cours_soir|tout).
+  const act = ctx.query.activite === "tout" ? null : actGestion(ctx.query.activite);
+  if (act) {
+    const garder = [];
+    for (const r of rows) {
+      const rp = r.reste_par_service || {}, mp = r.mois_par_service || {};
+      const fraisEcole = Math.max(r.reste - (rp.cantine_mois || 0) - (rp.cours_soir || 0) - (rp.mensualite || 0) - r.frais_cantine_reste, 0);
+      const reste = act === "cantine" ? (rp.cantine_mois || 0) + r.frais_cantine_reste : act === "cours_soir" ? (rp.cours_soir || 0) : (rp.mensualite || 0) + fraisEcole;
+      const mois = act === "cantine" ? mp.cantine_mois : act === "cours_soir" ? mp.cours_soir : mp.mensualite;
+      const fraisDus = act === "cantine" ? r.frais_cantine_reste : act === "ecole" ? fraisEcole : 0;
+      if (reste > 0) garder.push({ ...r, reste, liste_mois: mois || null, frais: fraisDus, frais_payes: 0 });
+    }
+    rows.splice(0, rows.length, ...garder.sort((a, b) => b.reste - a.reste));
+  }
   const parClasse = {};
   rows.forEach((r) => { parClasse[r.classe] = (parClasse[r.classe] || 0) + r.reste; });
-  return { rows, total: rows.reduce((t, r) => t + r.reste, 0), jusqua, par_classe: parClasse };
+  return { rows, total: rows.reduce((t, r) => t + r.reste, 0), jusqua, par_classe: parClasse, activite: act || "tout" };
 });
 
 // Relance d'un parent pour un impayé (message WhatsApp envoyé) : on garde la trace pour ne pas relancer deux fois.
@@ -1241,14 +1313,15 @@ route("POST", "/relances", async (ctx) => {
 route("GET", "/caisse", async (ctx) => {
   exige(ctx, "finances.lire");
   const jour = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.date || "") ? ctx.query.date : new Date().toISOString().slice(0, 10);
+  const act = actGestion(ctx.query.activite);
   const [recus, depenses, recettes] = await tx([
-    [`select r.id, r.numero, r.mode, r.montant, r.annule, r.created_at, e.nom, e.prenom, e.matricule, c.nom as classe,
+    [`select r.id, r.numero, r.mode, (select sum(p.montant) from app.paiements p where p.recu_id=r.id and ${condAct(act)})::int as montant, r.montant as montant_recu, r.annule, r.created_at, e.nom, e.prenom, e.matricule, c.nom as classe,
         u.prenom || ' ' || u.nom as encaisse_par_nom,
         (select string_agg(distinct p.type, ',') from app.paiements p where p.recu_id=r.id) as types
       from app.recus r join app.inscriptions i on i.id=r.inscription_id join app.eleves e on e.id=i.eleve_id join app.classes c on c.id=i.classe_id
-      left join app.utilisateurs u on u.id=r.encaisse_par where r.date_paiement=$1 order by r.created_at`, [jour]],
-    [`select d.*, u.prenom || ' ' || u.nom as saisi_par_nom from app.depenses d left join app.utilisateurs u on u.id=d.saisi_par where d.date_depense=$1 order by d.created_at`, [jour]],
-    [`select x.*, u.prenom || ' ' || u.nom as saisi_par_nom from app.recettes x left join app.utilisateurs u on u.id=x.saisi_par where x.date_recette=$1 order by x.created_at`, [jour]],
+      left join app.utilisateurs u on u.id=r.encaisse_par where r.date_paiement=$1 and exists (select 1 from app.paiements p where p.recu_id=r.id and ${condAct(act)}) order by r.created_at`, [jour]],
+    [`select d.*, u.prenom || ' ' || u.nom as saisi_par_nom from app.depenses d left join app.utilisateurs u on u.id=d.saisi_par where d.date_depense=$1 and d.activite=$2 order by d.created_at`, [jour, act]],
+    [`select x.*, u.prenom || ' ' || u.nom as saisi_par_nom from app.recettes x left join app.utilisateurs u on u.id=x.saisi_par where x.date_recette=$1 and x.activite=$2 order by x.created_at`, [jour, act]],
   ]);
   const modes = {};
   for (const m of MODES) modes[m] = { entrees: 0, sorties: 0 };
@@ -1257,7 +1330,7 @@ route("GET", "/caisse", async (ctx) => {
   recettes.forEach((x) => (modes[x.mode].entrees += x.montant));
   const entrees = recus.filter((r) => !r.annule).reduce((t, r) => t + r.montant, 0) + recettes.reduce((t, x) => t + x.montant, 0);
   const sorties = depenses.reduce((t, d) => t + d.montant, 0);
-  return { date: jour, recus, depenses, recettes, modes, entrees, sorties, solde: entrees - sorties };
+  return { date: jour, activite: act, recus, depenses, recettes, modes, entrees, sorties, solde: entrees - sorties };
 });
 
 // Combien il y a en caisse : total des entrées (reçus non annulés + recettes diverses) − total des sorties (dépenses).
@@ -1266,11 +1339,12 @@ route("GET", "/caisse/solde", async (ctx) => {
   exige(ctx, "finances.lire");
   const du = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.du || "") ? ctx.query.du : "1900-01-01";
   const au = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.au || "") ? ctx.query.au : "2999-12-31";
+  const act = actGestion(ctx.query.activite);
   const sql = (cond) => `
     select m.mode,
-      coalesce((select sum(r.montant) from app.recus r where not r.annule and r.mode=m.mode ${cond("r.date_paiement")}), 0)::bigint as encaissements,
-      coalesce((select sum(x.montant) from app.recettes x where x.mode=m.mode ${cond("x.date_recette")}), 0)::bigint as recettes,
-      coalesce((select sum(d.montant) from app.depenses d where d.mode=m.mode ${cond("d.date_depense")}), 0)::bigint as depenses
+      coalesce((select sum(p.montant) from app.paiements p join app.recus r on r.id=p.recu_id where not r.annule and r.mode=m.mode and ${condAct(act)} ${cond("r.date_paiement")}), 0)::bigint as encaissements,
+      coalesce((select sum(x.montant) from app.recettes x where x.mode=m.mode and x.activite='${act}' ${cond("x.date_recette")}), 0)::bigint as recettes,
+      coalesce((select sum(d.montant) from app.depenses d where d.mode=m.mode and d.activite='${act}' ${cond("d.date_depense")}), 0)::bigint as depenses
     from unnest($1::text[]) as m(mode)`;
   const modes = `{${MODES.join(",")}}`;
   const [total, periode, [premier]] = await tx([
@@ -1286,15 +1360,16 @@ route("GET", "/caisse/solde", async (ctx) => {
     const sum = (k) => par_mode.reduce((t, x) => t + x[k], 0);
     return { par_mode, encaissements: sum("encaissements"), recettes: sum("recettes"), entrees: sum("entrees"), sorties: sum("sorties"), solde: sum("solde") };
   };
-  return { total: calc(total), periode: { du: ctx.query.du || null, au: ctx.query.au || null, ...calc(periode) }, depuis: premier?.depuis || null };
+  return { activite: act, total: calc(total), periode: { du: ctx.query.du || null, au: ctx.query.au || null, ...calc(periode) }, depuis: premier?.depuis || null };
 });
 
 // ── Dépenses ──
-const COLS_DEP = ["date_depense", "categorie", "libelle", "montant", "mode", "beneficiaire", "reference", "note"];
+const COLS_DEP = ["date_depense", "categorie", "libelle", "montant", "mode", "beneficiaire", "reference", "note", "activite"];
 route("GET", "/depenses", async (ctx) => {
   exige(ctx, "depenses.lire");
   const { du, au, categorie } = ctx.query;
   const where = ["1=1"]; const p = [];
+  if (ctx.query.activite !== "tout") { p.push(actGestion(ctx.query.activite)); where.push(`d.activite = $${p.length}`); }
   if (du) { p.push(du); where.push(`d.date_depense >= $${p.length}`); }
   if (au) { p.push(au); where.push(`d.date_depense <= $${p.length}`); }
   if (categorie) { p.push(categorie); where.push(`d.categorie = $${p.length}`); }
@@ -1313,6 +1388,7 @@ route("POST", "/depenses", async (ctx) => {
   if (!(Number(d.montant) > 0)) fail(400, "Le montant doit être positif.");
   d.saisi_par = ctx.user.id;
   d.annee_id = await anneeCourante(ctx.body.annee_id);
+  if (d.activite) d.activite = actGestion(d.activite);
   const r = await one(...insertSql("app.depenses", d));
   await journal(ctx, "creation", "depense", r.id, { libelle: r.libelle, montant: r.montant });
   return r;
@@ -1320,7 +1396,8 @@ route("POST", "/depenses", async (ctx) => {
 route("PUT", "/depenses/:id", async (ctx) => {
   exige(ctx, "depenses.ecrire");
   const av = await one("select montant from app.depenses where id=$1", [ctx.params.id]);
-  const r = await one(...updateSql("app.depenses", ctx.params.id, pick(ctx.body, COLS_DEP)));
+  const dm = pick(ctx.body, COLS_DEP); if (dm.activite) dm.activite = actGestion(dm.activite);
+  const r = await one(...updateSql("app.depenses", ctx.params.id, dm));
   await journal(ctx, "modification", "depense", r.id, { libelle: r.libelle, montant: r.montant, avant: av?.montant });
   return r;
 });
@@ -1716,8 +1793,9 @@ const SERVICES = {
   uniforme:    { du: "case when i.uniforme then c.uniforme else 0 end + case when i.tenue_sport then c.tenue_sport else 0 end", types: ["uniforme", "tenue_sport"] },
   fournitures: { du: "a.frais_fournitures", types: ["fournitures"] },
   cotisation:  { du: "a.frais_cotisation", types: ["cotisation"] },
-  cantine:     { du: "case when i.cantine then c.frais_cantine else 0 end", types: ["cantine", "cantine_jour"] },
-  cours_soir:  { du: "null::int", types: ["cours_soir"] },
+  // Attendu = frais d'inscription cantine + cantine des mois échus ; cours du soir = mois échus.
+  cantine:     { du: "case when i.cantine then c.frais_cantine else 0 end + coalesce((select sum(app.du_cantine(i.id, d)) from app.mois_annee(i.annee_id) d where d <= date_trunc('month', now())::date), 0)", types: ["cantine", "cantine_mois", "cantine_jour"] },
+  cours_soir:  { du: "coalesce((select sum(app.du_soir(i.id, d)) from app.mois_annee(i.annee_id) d where d <= date_trunc('month', now())::date), 0)", types: ["cours_soir"] },
 };
 route("GET", "/services/:type", async (ctx) => {
   exige(ctx, "finances.lire");
@@ -1729,13 +1807,9 @@ route("GET", "/services/:type", async (ctx) => {
   const rows = await q(`select i.id as inscription_id, e.id as eleve_id, e.matricule, e.nom, e.prenom, e.sexe, c.nom as classe, c.cycle, i.cantine, i.uniforme as a_uniforme, i.tenue_sport as a_tenue, i.fournitures_remises, i.cours_soir as inscrit_soir, c.cours_soir > 0 as soir_dispo,
       coalesce(e.mere_telephone, e.pere_telephone, e.tuteur_telephone) as telephone,
       ${sv.du} as du,
-      ${ctx.params.type === "cours_soir"
-        // Compris dans la mensualité : part cours du soir de chaque mois payé (+ éventuels paiements séparés)
-        ? `case when i.cours_soir and c.cours_soir > 0 then coalesce((select sum(least(x.m, c.cours_soir)) from (select pa.mois, sum(pa.montant) as m from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type='mensualite' group by pa.mois) x),0) else 0 end
-           + coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type='cours_soir'),0) as paye,`
-        : `coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type = any($2::text[])),0) as paye,`}
+      coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type = any($2::text[])),0) as paye,
       coalesce((select sum(pa.montant) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type='cantine_jour'),0) as paye_jour,
-      (select string_agg(distinct to_char(pa.mois,'YYYY-MM'), ',') from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type = any(${ctx.params.type === "cours_soir" ? "'{mensualite,cours_soir}'" : "$2"}::text[]) and pa.mois is not null${ctx.params.type === "cours_soir" ? " and i.cours_soir" : ""}) as mois,
+      (select string_agg(distinct to_char(pa.mois,'YYYY-MM'), ',') from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type = any($2::text[]) and pa.mois is not null) as mois,
       (select max(r.date_paiement) from app.paiements pa join app.recus r on r.id=pa.recu_id and not r.annule where pa.inscription_id=i.id and pa.type = any($2::text[])) as dernier
     from app.inscriptions i join app.eleves e on e.id=i.eleve_id join app.classes c on c.id=i.classe_id join app.annees a on a.id=i.annee_id
     where ${w.join(" and ")} order by c.ordre, e.nom, e.prenom`, [annee, `{${sv.types.join(",")}}`, ...p.slice(2)]);
@@ -1898,11 +1972,12 @@ route("PUT", "/inscriptions/:id/fournitures-remises", async (ctx) => {
 });
 
 // ── Recettes diverses (hors élèves) ──
-const COLS_REC = ["date_recette", "categorie", "libelle", "montant", "mode", "payeur", "reference", "note"];
+const COLS_REC = ["date_recette", "categorie", "libelle", "montant", "mode", "payeur", "reference", "note", "activite"];
 route("GET", "/recettes", async (ctx) => {
   exige(ctx, "depenses.lire");
   const { du, au, categorie } = ctx.query;
   const where = ["1=1"]; const p = [];
+  if (ctx.query.activite !== "tout") { p.push(actGestion(ctx.query.activite)); where.push(`x.activite = $${p.length}`); }
   if (du) { p.push(du); where.push(`x.date_recette >= $${p.length}`); }
   if (au) { p.push(au); where.push(`x.date_recette <= $${p.length}`); }
   if (categorie) { p.push(categorie); where.push(`x.categorie = $${p.length}`); }
@@ -1921,6 +1996,7 @@ route("POST", "/recettes", async (ctx) => {
   if (!(Number(d.montant) > 0)) fail(400, "Le montant doit être positif.");
   d.saisi_par = ctx.user.id;
   d.annee_id = await anneeCourante(ctx.body.annee_id);
+  if (d.activite) d.activite = actGestion(d.activite);
   const r = await one(...insertSql("app.recettes", d));
   await journal(ctx, "creation", "recette", r.id, { libelle: r.libelle, montant: r.montant });
   return r;
@@ -1928,7 +2004,8 @@ route("POST", "/recettes", async (ctx) => {
 route("PUT", "/recettes/:id", async (ctx) => {
   exige(ctx, "depenses.ecrire");
   const av = await one("select montant from app.recettes where id=$1", [ctx.params.id]);
-  const r = await one(...updateSql("app.recettes", ctx.params.id, pick(ctx.body, COLS_REC)));
+  const dm = pick(ctx.body, COLS_REC); if (dm.activite) dm.activite = actGestion(dm.activite);
+  const r = await one(...updateSql("app.recettes", ctx.params.id, dm));
   await journal(ctx, "modification", "recette", r.id, { libelle: r.libelle, montant: r.montant, avant: av?.montant });
   return r;
 });
@@ -2561,26 +2638,38 @@ route("GET", "/rapport", async (ctx) => {
   const debutAnnee = (await one(`select least($2::date, (select min(r.date_paiement) from app.recus r join app.inscriptions i on i.id=r.inscription_id where i.annee_id=$1))::text as d`, [annee, `${a.debut.slice(0, 4)}-07-01`])).d;
   const du = ctx.query.du || debutAnnee, au = ctx.query.au || new Date().toISOString().slice(0, 10);
   const voitDepenses = peut(ctx.user, "depenses.lire");
-  const [parType, parMode, parMois, recettes, depenses, parClasse, [nb]] = await tx([
-    [`select p.type, sum(p.montant) as montant, count(distinct r.id) as recus from app.paiements p join app.recus r on r.id=p.recu_id
-      where not r.annule and r.date_paiement between $1 and $2 group by 1 order by 2 desc`, [du, au]],
-    [`select r.mode, sum(r.montant) as montant, count(*) as nombre from app.recus r where not r.annule and r.date_paiement between $1 and $2 group by 1 order by 2 desc`, [du, au]],
+  // Chaque activité a son propre bilan : l'école par défaut, la cantine ou les cours du soir à part.
+  const act = actGestion(ctx.query.activite);
+  const ca = condAct(act);
+  const P = `from app.paiements p join app.recus r on r.id=p.recu_id where not r.annule and ${ca}`;
+  const PC = `from app.paiements p join app.recus r on r.id=p.recu_id join app.inscriptions i on i.id=r.inscription_id join app.classes c on c.id=i.classe_id where not r.annule and ${ca}`;
+  const [parType, parMode, parMois, recettes, depenses, parClasse, [nb], resume] = await tx([
+    [`select p.type, sum(p.montant) as montant, count(distinct r.id) as recus ${P} and r.date_paiement between $1 and $2 group by 1 order by 2 desc`, [du, au]],
+    [`select r.mode, sum(p.montant) as montant, count(distinct r.id) as nombre ${P} and r.date_paiement between $1 and $2 group by 1 order by 2 desc`, [du, au]],
     [`select to_char(d,'YYYY-MM') as mois,
-        coalesce((select sum(montant) from app.recus r where not r.annule and date_trunc('month', r.date_paiement)=d and r.date_paiement between $1 and $2),0) as eleves,
-        coalesce((select sum(montant) from app.recettes x where date_trunc('month', x.date_recette)=d and x.date_recette between $1 and $2),0) as autres,
-        coalesce((select sum(montant) from app.depenses y where date_trunc('month', y.date_depense)=d and y.date_depense between $1 and $2),0) as depenses
-      from generate_series(date_trunc('month', $1::date), date_trunc('month', $2::date), interval '1 month') d order by d`, [du, au]],
-    [`select categorie, sum(montant) as montant, count(*) as nombre from app.recettes where date_recette between $1 and $2 group by 1 order by 2 desc`, [du, au]],
-    [`select categorie, sum(montant) as montant, count(*) as nombre from app.depenses where date_depense between $1 and $2 group by 1 order by 2 desc`, [du, au]],
-    [`select c.nom as classe, c.ordre, sum(r.montant) as montant from app.recus r join app.inscriptions i on i.id=r.inscription_id join app.classes c on c.id=i.classe_id
-      where not r.annule and r.date_paiement between $1 and $2 group by c.nom, c.ordre order by c.ordre`, [du, au]],
-    [`select count(*) as recus, count(distinct inscription_id) as eleves from app.recus where not annule and date_paiement between $1 and $2`, [du, au]],
+        coalesce((select sum(p.montant) ${P} and date_trunc('month', r.date_paiement)=d and r.date_paiement between $1 and $2),0) as eleves,
+        coalesce((select sum(montant) from app.recettes x where x.activite=$3 and date_trunc('month', x.date_recette)=d and x.date_recette between $1 and $2),0) as autres,
+        coalesce((select sum(montant) from app.depenses y where y.activite=$3 and date_trunc('month', y.date_depense)=d and y.date_depense between $1 and $2),0) as depenses
+      from generate_series(date_trunc('month', $1::date), date_trunc('month', $2::date), interval '1 month') d order by d`, [du, au, act]],
+    [`select categorie, sum(montant) as montant, count(*) as nombre from app.recettes where activite=$3 and date_recette between $1 and $2 group by 1 order by 2 desc`, [du, au, act]],
+    [`select categorie, sum(montant) as montant, count(*) as nombre from app.depenses where activite=$3 and date_depense between $1 and $2 group by 1 order by 2 desc`, [du, au, act]],
+    [`select c.nom as classe, c.ordre, sum(p.montant) as montant ${PC} and r.date_paiement between $1 and $2 group by c.nom, c.ordre order by c.ordre`, [du, au]],
+    [`select count(distinct r.id) as recus, count(distinct r.inscription_id) as eleves ${P} and r.date_paiement between $1 and $2`, [du, au]],
+    // Résumé des trois activités côte à côte (même période)
+    [`select a.act as activite,
+        coalesce((select sum(p.montant) from app.paiements p join app.recus r on r.id=p.recu_id where not r.annule and r.date_paiement between $1 and $2
+          and (case when p.type in ('cantine','cantine_mois','cantine_jour') then 'cantine' when p.type='cours_soir' then 'cours_soir' else 'ecole' end)=a.act),0) as eleves,
+        coalesce((select sum(montant) from app.recettes x where x.activite=a.act and x.date_recette between $1 and $2),0) as autres,
+        coalesce((select sum(montant) from app.depenses y where y.activite=a.act and y.date_depense between $1 and $2),0) as depenses
+      from unnest(array['ecole','cantine','cours_soir']) a(act)`, [du, au]],
   ]);
-  const imp = await one(`select coalesce(sum(reste),0) as total, count(*) filter (where reste > 0) as eleves from (${SQL_IMPAYES}) x`, [annee, au]);
+  const imp = await one(`select coalesce(sum(v),0) as total, count(*) filter (where v > 0) as eleves from (select ${resteAct(act)} as v from (${SQL_IMPAYES}) x) y`, [annee, au]);
   const totEleves = parMode.reduce((t, m) => t + m.montant, 0);
   const totAutres = recettes.reduce((t, m) => t + m.montant, 0);
   const totDep = voitDepenses ? depenses.reduce((t, m) => t + m.montant, 0) : null;
-  return { du, au, debut_annee: debutAnnee, annee: a.libelle, par_type: parType, par_mode: parMode, par_mois: parMois.map((m) => voitDepenses ? m : { ...m, depenses: null }),
+  const parActivite = resume.map((x) => ({ activite: x.activite, entrees: Number(x.eleves) + Number(x.autres), eleves: Number(x.eleves), autres: Number(x.autres),
+    depenses: voitDepenses ? Number(x.depenses) : null, resultat: voitDepenses ? Number(x.eleves) + Number(x.autres) - Number(x.depenses) : null }));
+  return { du, au, debut_annee: debutAnnee, annee: a.libelle, activite: act, par_activite: parActivite, par_type: parType, par_mode: parMode, par_mois: parMois.map((m) => voitDepenses ? m : { ...m, depenses: null }),
     recettes, depenses: voitDepenses ? depenses : [], par_classe: parClasse, nb,
     totaux: { eleves: totEleves, autres: totAutres, entrees: totEleves + totAutres, depenses: totDep, solde: totDep == null ? null : totEleves + totAutres - totDep },
     impayes: imp };
@@ -2618,6 +2707,11 @@ route("POST", "/enseignants", async (ctx) => {
   const d = pick(ctx.body, COLS_ENS);
   requis(d, [["nom", "Le nom"], ["prenom", "Le prénom"]]);
   d.nom = d.nom.trim().toUpperCase();
+  // Pas de doublon dans le personnel : même nom et même prénom = même personne, sauf confirmation explicite (homonyme).
+  if (!ctx.body.confirmer_doublon) {
+    const deja = await one(`select id, nom, prenom, service from app.enseignants where ${NORM("nom")} = ${NORM("$1")} and ${NORM("prenom")} = ${NORM("$2")} limit 1`, [d.nom, d.prenom]);
+    if (deja) fail(409, `${deja.prenom} ${deja.nom} est déjà dans le personnel. Ouvrez sa fiche pour la compléter au lieu d'en créer une deuxième.`);
+  }
   if (d.service && !(await servicesConnus()).includes(d.service)) d.service = "autre";
   nettoyerServices(d, await servicesConnus());
   const r = await one(...insertSql("app.enseignants", d));
@@ -2815,7 +2909,7 @@ route("DELETE", "/salaires/:id", async (ctx) => {
 route("POST", "/salaires/:id/payer", async (ctx) => {
   exige(ctx, "depenses.ecrire");
   await q(SQL_COTIS("s.id = $1"), [ctx.params.id]);
-  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
+  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom, e.service from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
   if (!s) fail(404, "Salaire introuvable.");
   if (s.paye_le) fail(400, "Ce salaire est déjà payé.");
   if (!(Number(s.net) > 0)) fail(400, "Le montant à payer est nul.");
@@ -2824,8 +2918,9 @@ route("POST", "/salaires/:id/payer", async (ctx) => {
   const annee = await anneeCourante();
   const nom = `${s.prenom} ${s.nom}`;
   const [[dep]] = await tx([
-    [`insert into app.depenses (annee_id, date_depense, categorie, libelle, montant, mode, beneficiaire, note, saisi_par) values ($1,$2,'salaires',$3,$4,$5,$6,$7,$8) returning id`,
-      [annee, jour, `Salaire ${moisG(s.mois)} — ${nom}`, s.net, mode, nom, s.primes || s.retenues ? `Base ${s.montant} F, primes ${s.primes} F, retenues ${s.retenues} F` : null, ctx.user.id]],
+    // Personnel de la cantine : salaire compté dans les dépenses de la cantine, pas de l'école.
+    [`insert into app.depenses (annee_id, date_depense, categorie, libelle, montant, mode, beneficiaire, note, saisi_par, activite) values ($1,$2,'salaires',$3,$4,$5,$6,$7,$8,$9) returning id`,
+      [annee, jour, `Salaire ${moisG(s.mois)} — ${nom}`, s.net, mode, nom, s.primes || s.retenues ? `Base ${s.montant} F, primes ${s.primes} F, retenues ${s.retenues} F` : null, ctx.user.id, s.service === "cantine" ? "cantine" : "ecole"]],
   ]);
   const r = await one("update app.salaires set paye_le=$2, mode=$3, depense_id=$4 where id=$1 returning *", [s.id, jour, mode, dep.id]);
   await journal(ctx, "paiement", "salaire", s.id, { nom, mois: s.mois, montant: s.net });
@@ -2833,7 +2928,7 @@ route("POST", "/salaires/:id/payer", async (ctx) => {
 });
 route("POST", "/salaires/:id/annuler", async (ctx) => {
   exige(ctx, "depenses.ecrire");
-  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
+  const s = await one(`select s.*, (s.montant + s.primes - s.retenues - s.cotisation) as net, e.prenom, e.nom, e.service from app.salaires s join app.enseignants e on e.id=s.personnel_id where s.id=$1`, [ctx.params.id]);
   if (!s?.paye_le) fail(400, "Ce salaire n'est pas payé.");
   await tx([
     ["delete from app.depenses where id=$1", [s.depense_id]],
@@ -3514,14 +3609,32 @@ route("DELETE", "/roles/:code", async (ctx) => {
 });
 const droitsValides = (x) => (Array.isArray(x) ? JSON.stringify([...new Set(x.filter((c) => CODES_DROITS.includes(c)))]) : null);
 // Compte enseignant : on choisit directement sa classe ; la fiche enseignant est créée et liée automatiquement.
-const classePourCompte = async (userId, classeId) => {
+// Fiche Personnel liée au compte : celle déjà liée, sinon la fiche existante de même nom (sans compte), sinon une nouvelle.
+const ficheDuCompte = async (userId) => {
   let e = await one("select id from app.enseignants where utilisateur_id=$1", [userId]);
-  if (!e && !classeId) return;
-  if (!e) {
-    const u = await one("select nom, prenom, email from app.utilisateurs where id=$1", [userId]);
-    e = await one("insert into app.enseignants (nom, prenom, email, statut, utilisateur_id) values (upper($1), $2, $3, 'actif', $4) returning id", [u.nom, u.prenom, u.email, userId]);
-  }
+  if (e) return e;
+  const u = await one("select nom, prenom, email from app.utilisateurs where id=$1", [userId]);
+  e = await one(`select id from app.enseignants where utilisateur_id is null
+      and ${NORM("nom")} = ${NORM("$1")} and ${NORM("prenom")} = ${NORM("$2")}
+    order by id limit 1`, [u.nom, u.prenom]);
+  if (e) { await q("update app.enseignants set utilisateur_id=$2, email=coalesce(email, $3) where id=$1", [e.id, userId, u.email]); return e; }
+  return one("insert into app.enseignants (nom, prenom, email, statut, utilisateur_id) values (upper($1), $2, $3, 'actif', $4) returning id", [u.nom, u.prenom, u.email, userId]);
+};
+const classePourCompte = async (userId, classeId) => {
+  const existe = await one("select id from app.enseignants where utilisateur_id=$1", [userId]);
+  if (!existe && !classeId) return;
+  const e = existe || await ficheDuCompte(userId);
   await affecterClasse(e.id, classeId || null);
+};
+// Autres classes accessibles (en plus de sa classe de titulaire) : notes, appel, élèves et emploi du temps de ces classes.
+const accesPourCompte = async (userId, ids) => {
+  const liste = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  const existe = await one("select id from app.enseignants where utilisateur_id=$1", [userId]);
+  if (!existe && !liste.length) return;
+  const e = existe || await ficheDuCompte(userId);
+  await q("delete from app.acces_classes where enseignant_id=$1", [e.id]);
+  if (liste.length) await q(`insert into app.acces_classes (enseignant_id, classe_id) select $1, c.id from app.classes c
+    where c.id = any($2::int[]) and c.titulaire_id is distinct from $1 on conflict do nothing`, [e.id, `{${liste.join(",")}}`]);
 };
 const lierEnseignant = async (userId, ensId) => {
   await q("update app.enseignants set utilisateur_id=null where utilisateur_id=$1", [userId]);
@@ -3531,7 +3644,9 @@ route("GET", "/utilisateurs", async (ctx) => {
   exige(ctx, "utilisateurs");
   return q(`select ${USER_COLS.split(", ").map((c) => "u." + c).join(", ")}, e.id as enseignant_id, e.prenom || ' ' || e.nom as enseignant,
       (select string_agg(c.nom, ', ' order by c.ordre) from app.classes c join app.annees a on a.id=c.annee_id and a.active where c.titulaire_id=e.id) as classes,
-      (select c.id from app.classes c join app.annees a on a.id=c.annee_id and a.active where c.titulaire_id=e.id order by c.ordre limit 1) as classe_id
+      (select c.id from app.classes c join app.annees a on a.id=c.annee_id and a.active where c.titulaire_id=e.id order by c.ordre limit 1) as classe_id,
+      (select coalesce(json_agg(c.id order by c.ordre), '[]') from app.acces_classes ac join app.classes c on c.id=ac.classe_id join app.annees a on a.id=c.annee_id and a.active where ac.enseignant_id=e.id) as autres_classes,
+      (select string_agg(c.nom, ', ' order by c.ordre) from app.acces_classes ac join app.classes c on c.id=ac.classe_id join app.annees a on a.id=c.annee_id and a.active where ac.enseignant_id=e.id) as autres_classes_noms
     from app.utilisateurs u left join app.enseignants e on e.utilisateur_id=u.id order by u.nom, u.prenom`);
 });
 
@@ -3545,6 +3660,7 @@ route("POST", "/utilisateurs", async (ctx) => {
     values ($1,$2,lower($3),crypt($4, gen_salt('bf')),$5,$6::jsonb,$7) returning ${USER_COLS}`, [b.nom.trim(), b.prenom.trim(), b.email.trim(), b.mot_de_passe, b.role, droitsValides(b.droits), !!b.classe_seule]);
   if (b.enseignant_id) await lierEnseignant(r.id, b.enseignant_id);
   if ("classe_id" in b) await classePourCompte(r.id, b.classe_id);
+  if ("autres_classes" in b) await accesPourCompte(r.id, b.autres_classes);
   await journal(ctx, "creation", "utilisateur", r.id, { email: r.email, role: r.role });
   return r;
 });
@@ -3565,6 +3681,7 @@ route("PUT", "/utilisateurs/:id", async (ctx) => {
   if (list.length) await tx(list);
   if ("enseignant_id" in ctx.body) await lierEnseignant(Number(ctx.params.id), ctx.body.enseignant_id);
   if ("classe_id" in ctx.body) await classePourCompte(Number(ctx.params.id), ctx.body.classe_id);
+  if ("autres_classes" in ctx.body) await accesPourCompte(Number(ctx.params.id), ctx.body.autres_classes);
   const cible = await one("select email from app.utilisateurs where id=$1", [ctx.params.id]);
   await journal(ctx, "modification", "utilisateur", Number(ctx.params.id), { ...d, email: cible?.email, droits: "droits" in ctx.body ? true : undefined, mot_de_passe: ctx.body.mot_de_passe ? "réinitialisé" : undefined });
   return one(`select ${USER_COLS} from app.utilisateurs where id=$1`, [ctx.params.id]);
@@ -3990,7 +4107,7 @@ export default {
       return json({ error: "Route inconnue." }, 404);
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(e);
-      return json({ error: e.message || "Erreur serveur." }, e.status || 500);
+      return json({ error: e.message || "Erreur serveur.", ...(e instanceof HttpError && e.data ? e.data : {}) }, e.status || 500);
     }
   },
 };

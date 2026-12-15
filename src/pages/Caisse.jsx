@@ -6,6 +6,7 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, date, MODES, MODE_COULEUR } from "../lib/format";
 import { Spinner, ErrorBox, PageHead, Periode, periodes } from "../components/ui";
+import { useActivite, ChoixActivite, BandeauActivite, ACTIVITES } from "../components/Activite";
 
 // Même réglage « discret » que le tableau de bord
 const CLE_DISCRET = "eg2_discret";
@@ -18,13 +19,16 @@ export default function Caisse() {
   const setDiscret = (v) => { setDiscretState(v); try { localStorage.setItem(CLE_DISCRET, v ? "1" : "0"); } catch { /* rien */ } };
   const [du, setDu] = useState(() => periodes(s.annee).mois.du);
   const [au, setAu] = useState(() => periodes(s.annee).mois.au);
-  const { data, isLoading, error, isFetching } = useQuery({ queryKey: ["caisse", "solde", du, au], queryFn: () => api.get("/caisse/solde", { du, au }), placeholderData: keepPreviousData });
+  const [act, setAct] = useActivite();
+  const { data, isLoading, error, isFetching } = useQuery({ queryKey: ["caisse", "solde", du, au, act], queryFn: () => api.get("/caisse/solde", { du, au, activite: act }), placeholderData: keepPreviousData });
   const F = (n) => (discret ? MASQUE : fcfa(n));
   const signe = (n) => ({ color: n < 0 ? "var(--coral)" : undefined });
 
   return (
     <>
-      <PageHead title="Caisse" sub="Ce qu'il y a en caisse : entrées moins sorties">
+      <BandeauActivite act={act} />
+      <PageHead title={act === "ecole" ? "Caisse de l'école" : `Caisse — ${ACTIVITES[act].nom}`} sub="Ce qu'il y a en caisse : entrées moins sorties">
+        <ChoixActivite value={act} onChange={setAct} />
         <button className="btn" onClick={() => setDiscret(!discret)} aria-pressed={discret}>{discret ? <Eye size={17} /> : <EyeOff size={17} />}{discret ? "Afficher les chiffres" : "Masquer les chiffres"}</button>
       </PageHead>
       {isLoading ? <Spinner /> : error ? <ErrorBox error={error} /> : (() => {

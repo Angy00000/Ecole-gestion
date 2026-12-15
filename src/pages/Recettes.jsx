@@ -4,14 +4,15 @@ import { Plus, Pencil, Trash2, Receipt, HandCoins } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, date, CATEGORIES_RECETTES as CATEGORIES, MODES, today, moisNom } from "../lib/format";
+import { useActivite, ChoixActivite, BandeauActivite, ACTIVITES } from "../components/Activite";
 import { Modal, Field, Input, Select, Money, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast, Periode, periodes } from "../components/ui";
 
 const TEINTES = ["var(--teal)", "var(--gold)", "var(--coral)", "var(--azure)", "var(--rose)", "var(--green)", "#8b6fd6", "#5a8f9c", "#c9a227", "#7c9197", "#b4412f"];
 
-function RecetteForm({ dep, onClose, onSaved }) {
+function RecetteForm({ dep, act = "ecole", onClose, onSaved }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const [v, setV] = useState(dep || { date_recette: today(), categorie: "dons", libelle: "", montant: null, mode: "especes", payeur: "", reference: "", note: "" });
+  const [v, setV] = useState(dep || { activite: act, date_recette: today(), categorie: "dons", libelle: "", montant: null, mode: "especes", payeur: "", reference: "", note: "" });
   const [error, setError] = useState(null);
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const save = async () => {
@@ -20,7 +21,7 @@ function RecetteForm({ dep, onClose, onSaved }) {
       const { id, created_at, saisi_par, saisi_par_nom, annee_id, ...d } = v;
       if (dep) await api.put(`/recettes/${dep.id}`, { ...d, date_recette: d.date_recette.slice(0, 10) }); else await api.post("/recettes", d);
       toast(dep ? "Recette modifiée" : `Recette de ${fcfa(v.montant)} enregistrée`);
-      ["recettes", "caisse", "dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onSaved?.(v.date_recette?.slice(0, 10)); onClose();
+      ["recettes", "caisse", "dashboard", "rapport"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onSaved?.(v.date_recette?.slice(0, 10)); onClose();
     } catch (e) { setError(e); }
   };
   return (
@@ -39,6 +40,7 @@ function RecetteForm({ dep, onClose, onSaved }) {
           <Field label="Payeur"><Input value={v.payeur || ""} onChange={set("payeur")} placeholder="Personne, organisme…" /></Field>
           <Field label="N° de facture / pièce"><Input value={v.reference || ""} onChange={set("reference")} /></Field>
         </div>
+        <Field label="Activité" hint="La cantine et les cours du soir ont leurs propres comptes, à part de l'école."><Select value={v.activite || "ecole"} onChange={set("activite")}>{Object.entries(ACTIVITES).map(([k, a]) => <option key={k} value={k}>{a.nom}</option>)}</Select></Field>
         <Field label="Remarque"><Input value={v.note || ""} onChange={set("note")} /></Field>
       </div>
     </Modal>
@@ -54,11 +56,12 @@ export default function Recettes() {
   const [cat, setCat] = useState("");
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
-  const f = { du, au, categorie: cat };
+  const [act, setAct] = useActivite();
+  const f = { du, au, categorie: cat, activite: act };
   const { data, isLoading, error, isFetching } = useQuery({ queryKey: ["recettes", f], queryFn: () => api.get("/recettes", f), placeholderData: keepPreviousData });
   const peut = s.peut("depenses.ecrire");
   const supprimer = async () => {
-    try { await api.del(`/recettes/${del.id}`); toast("Recette supprimée"); ["recettes", "caisse", "dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
+    try { await api.del(`/recettes/${del.id}`); toast("Recette supprimée"); ["recettes", "caisse", "dashboard", "rapport"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
     catch (e) { toast(e.message, "error"); }
     setDel(null);
   };
@@ -66,7 +69,9 @@ export default function Recettes() {
 
   return (
     <>
-      <PageHead title="Recettes diverses" sub="Argent reçu en dehors des paiements des élèves">
+      <BandeauActivite act={act} />
+      <PageHead title={act === "ecole" ? "Recettes diverses" : `Recettes diverses — ${ACTIVITES[act].nom}`} sub={act === "ecole" ? "Argent reçu en dehors des paiements des élèves" : `Activité ${ACTIVITES[act].nom.toLowerCase()}, gérée à part de l'école`}>
+        <ChoixActivite value={act} onChange={setAct} />
         {peut && <button className="btn primary" onClick={() => setEdit("new")}><Plus size={17} />Nouvelle recette</button>}
       </PageHead>
       {data && (
@@ -116,7 +121,7 @@ export default function Recettes() {
           </div>
         )}
       </div>
-      {edit && <RecetteForm dep={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={(d) => { if (d && d < du) setDu(d); if (d && d > au) setAu(d); }} />}
+      {edit && <RecetteForm act={act} dep={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={(d) => { if (d && d < du) setDu(d); if (d && d > au) setAu(d); }} />}
       {del && <Confirm danger title="Supprimer cette recette ?" confirmLabel="Supprimer" message={`${del.libelle} — ${fcfa(del.montant)}`} onConfirm={supprimer} onClose={() => setDel(null)} />}
     </>
   );

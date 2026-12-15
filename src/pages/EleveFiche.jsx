@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ArrowLeft, Pencil, RefreshCcw, Trash2, Printer, Phone, Utensils, School, Cake, Wallet, CalendarCheck2, User, Users, Receipt, PlusCircle, ArrowRightLeft, KeyRound, RotateCcw, HeartPulse, Stethoscope, MessageCircle, Shield } from "lucide-react";
 import { api } from "../lib/api";
@@ -39,7 +39,12 @@ function Situation({ inscription, peutEncaisser, onEncaisser }) {
   const cur = new Date().toISOString().slice(0, 7);
   const pct = data.total_du ? Math.min(100, (data.total_paye / data.total_du) * 100) : 100;
   const frais = data.lignes.filter((l) => l.groupe === "frais");
-  const mois = data.lignes.filter((l) => l.groupe === "mois");
+  // Une carte par mois : scolarité, cantine et cours du soir y sont détaillés chacun à part.
+  const mois = Object.values(data.lignes.filter((l) => l.groupe === "mois").reduce((acc, l) => {
+    const m = (acc[l.mois] ||= { mois: l.mois, du: 0, paye: 0, details: [] });
+    m.du += l.du; m.paye += Math.min(l.paye, l.du); m.details.push(l); return acc;
+  }, {})).sort((a, b) => a.mois.localeCompare(b.mois));
+  const NOM_SERV = { mensualite: "Scolarité", cantine_mois: "Cantine", cours_soir: "Cours du soir" };
   return (
     <div className="card">
       <div className="card-head">
@@ -66,7 +71,7 @@ function Situation({ inscription, peutEncaisser, onEncaisser }) {
           </div>
         </>}
 
-        <h4 className="enc-h">Mensualités {inscription.annee} — détail mois par mois</h4>
+        <h4 className="enc-h">Mensualités {inscription.annee} — détail mois par mois (scolarité, cantine et cours du soir à part)</h4>
         {inscription.gratuit ? <p className="small muted">Mensualités offertes pour cette année : aucun mois à payer.</p> : <>
           <div className="mois-legende">
             <span><i className="paid" />Payé</span><span><i className="partial" />Payé en partie</span><span><i className="late" />En retard (mois terminé non payé)</span><span><i className="current" />Mois en cours</span>
@@ -86,6 +91,9 @@ function Situation({ inscription, peutEncaisser, onEncaisser }) {
                     <div><dt>Déjà payé</dt><dd className="ok">{fcfa(Math.min(l.paye, l.du))}</dd></div>
                     <div><dt>Reste à payer</dt><dd className={reste ? "due" : "ok"}>{reste ? fcfa(reste) : "0 F"}</dd></div>
                   </dl>}
+                  {st !== "free" && l.details.filter((x) => x.du > 0).length > 1 && <div className="xs muted" style={{ marginTop: 6 }}>
+                    {l.details.filter((x) => x.du > 0).map((x) => <div key={x.type} className="between"><span>{NOM_SERV[x.type] || x.type}</span><span>{x.paye >= x.du ? "payé" : `reste ${fcfa(x.du - x.paye)}`}</span></div>)}
+                  </div>}
                   {peutRetirer && retire && <button className="btn sm" onClick={() => setChoix(l)}>Rétablir ce mois</button>}
                   {peutRetirer && !retire && l.du > 0 && !l.paye && <button className="btn sm ghost mc-retirer" title="Ne plus faire payer ce mois à l'élève" onClick={() => setChoix(l)}>Retirer ce mois</button>}
                 </div>
@@ -295,6 +303,9 @@ export default function EleveFiche() {
   const [edit, setEdit] = useState(false);
   const [insc, setInsc] = useState(null);
   const [chClasse, setChClasse] = useState(false);
+  // Arrivée depuis le blocage « élève déjà existant » : on ouvre directement « Changer de classe ».
+  const [sp, setSp] = useSearchParams();
+  useEffect(() => { if (sp.get("changer_classe") === "1") { setChClasse(true); sp.delete("changer_classe"); setSp(sp, { replace: true }); } }, []);
   const [del, setDel] = useState(false);
   const [enc, setEnc] = useState(false);
   const [docs, setDocs] = useState(false);

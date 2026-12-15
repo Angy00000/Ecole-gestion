@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, date, moisLong, moisAbr, TYPES_COURTS, MODES, MODE_COULEUR, CATEGORIES, CATEGORIES_RECETTES, today } from "../lib/format";
 import { Spinner, ErrorBox, PageHead, Select } from "../components/ui";
+import { useActivite, ChoixActivite, BandeauActivite, ACTIVITES } from "../components/Activite";
 
 const PERIODES = {
   mois: () => [today().slice(0, 8) + "01", today()],
@@ -35,21 +36,25 @@ export default function Rapports() {
   const [du, setDu] = useState("");
   const [au, setAu] = useState("");
   const choisir = (p) => { setPeriode(p); if (p !== "libre") { const [a, b] = PERIODES[p](s.annee); setDu(a); setAu(b); } };
-  const { data, isLoading, error } = useQuery({ queryKey: ["rapport", du, au, s.annee?.id], queryFn: () => api.get("/rapport", { du, au, annee_id: s.annee?.id }) });
+  const [act, setAct] = useActivite();
+  const { data, isLoading, error } = useQuery({ queryKey: ["rapport", du, au, s.annee?.id, act], queryFn: () => api.get("/rapport", { du, au, annee_id: s.annee?.id, activite: act }) });
+  const nomAct = ACTIVITES[act].nom;
   const vDu = du || data?.du || "", vAu = au || data?.au || "";
 
   const exporter = () => {
-    const L = [["Rapport financier", `${date(vDu)} au ${date(vAu)}`], [], ["Paiements des élèves"], ...data.par_type.map((t) => [TYPES_COURTS[t.type], t.montant]), ["Total élèves", data.totaux.eleves], [],
+    const L = [[`Rapport financier — ${nomAct}`, `${date(vDu)} au ${date(vAu)}`], [], ["Paiements des élèves"], ...data.par_type.map((t) => [TYPES_COURTS[t.type], t.montant]), ["Total élèves", data.totaux.eleves], [],
       ["Recettes diverses"], ...data.recettes.map((r) => [CATEGORIES_RECETTES[r.categorie], r.montant]), ["Total recettes diverses", data.totaux.autres], [],
       ...(data.totaux.depenses != null ? [["Dépenses"], ...data.depenses.map((d) => [CATEGORIES[d.categorie], d.montant]), ["Total dépenses", data.totaux.depenses], [], ["Solde", data.totaux.solde]] : []),
       [], ["Impayés à date", data.impayes.total]];
     const csv = "\ufeff" + L.map((r) => r.map((c) => `"${String(c ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `rapport-${vDu}-${vAu}.csv`; a.click();
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" })); a.download = `rapport-${act}-${vDu}-${vAu}.csv`; a.click();
   };
 
   return (
     <div className="rapport">
-      <PageHead title="Rapports" sub={`Bilan financier de l'école · ${s.etablissement.nom}`}>
+      <BandeauActivite act={act} />
+      <PageHead title={act === "ecole" ? "Rapports de l'école" : `Rapport — ${nomAct}`} sub={act === "ecole" ? `Bilan financier de l'école, sans la cantine ni les cours du soir · ${s.etablissement.nom}` : `Bilan de l'activité ${nomAct.toLowerCase()}, géré à part de l'école`}>
+        <ChoixActivite value={act} onChange={setAct} />
         {data && <button className="btn" onClick={exporter}><Download size={17} /><span className="hide-m">Exporter</span></button>}
         <button className="btn primary" onClick={() => window.print()}><Printer size={17} />Imprimer</button>
       </PageHead>
@@ -66,7 +71,7 @@ export default function Rapports() {
         </div>
       </div>
 
-      <p className="print-only" style={{ marginBottom: 12 }}><strong>{s.etablissement.nom}</strong> — Rapport financier du {date(vDu)} au {date(vAu)}</p>
+      <p className="print-only" style={{ marginBottom: 12 }}><strong>{s.etablissement.nom}</strong> — Rapport financier ({nomAct}) du {date(vDu)} au {date(vAu)}</p>
 
       {isLoading ? <Spinner /> : error ? <ErrorBox error={error} /> : (
         <div className="dash">
@@ -94,6 +99,17 @@ export default function Rapports() {
             </div>
           </div>
 
+          {data.par_activite && <div className="card c12">
+            <div className="card-head"><h3>Les trois activités sur la même période</h3><span className="xs muted">chaque activité a son propre chiffre d'affaires</span></div>
+            <div className="table-wrap"><table className="table" style={{ marginTop: 10 }}>
+              <thead><tr><th>Activité</th><th className="r">Paiements des élèves</th><th className="r">Recettes diverses</th><th className="r">Chiffre d'affaires</th>{data.totaux.depenses != null && <><th className="r">Dépenses</th><th className="r">Résultat</th></>}</tr></thead>
+              <tbody>{data.par_activite.map((x) => (
+                <tr key={x.activite} style={x.activite === act ? { background: "var(--surface-2)" } : undefined} className="click" onClick={() => setAct(x.activite)}>
+                  <td><strong>{ACTIVITES[x.activite].nom}</strong></td><td className="r amount">{fcfa(x.eleves)}</td><td className="r amount">{fcfa(x.autres)}</td><td className="r amount"><strong>{fcfa(x.entrees)}</strong></td>
+                  {data.totaux.depenses != null && <><td className="r amount" style={{ color: "var(--coral)" }}>{fcfa(x.depenses)}</td><td className="r amount" style={{ color: x.resultat < 0 ? "var(--coral)" : "var(--green)" }}><strong>{fcfa(x.resultat)}</strong></td></>}
+                </tr>))}</tbody>
+            </table></div>
+          </div>}
           <div className="card c4">
             <div className="card-head"><h3>Paiements des élèves</h3></div>
             <table className="table" style={{ marginTop: 14 }}><tbody>

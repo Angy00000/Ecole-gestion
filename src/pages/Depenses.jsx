@@ -4,14 +4,15 @@ import { Plus, Pencil, Trash2, Receipt } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, date, CATEGORIES, MODES, today, moisNom } from "../lib/format";
+import { useActivite, ChoixActivite, BandeauActivite, ACTIVITES } from "../components/Activite";
 import { Modal, Field, Input, Select, Money, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast, Periode, periodes } from "../components/ui";
 
 const TEINTES = ["var(--teal)", "var(--gold)", "var(--coral)", "var(--azure)", "var(--rose)", "var(--green)", "#8b6fd6", "#5a8f9c", "#c9a227", "#7c9197", "#b4412f"];
 
-function DepenseForm({ dep, onClose, onSaved }) {
+function DepenseForm({ dep, act = "ecole", onClose, onSaved }) {
   const toast = useToast();
   const qc = useQueryClient();
-  const [v, setV] = useState(dep || { date_depense: today(), categorie: "fournitures", libelle: "", montant: null, mode: "especes", beneficiaire: "", reference: "", note: "" });
+  const [v, setV] = useState(dep || { activite: act, date_depense: today(), categorie: "fournitures", libelle: "", montant: null, mode: "especes", beneficiaire: "", reference: "", note: "" });
   const [error, setError] = useState(null);
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const save = async () => {
@@ -20,7 +21,7 @@ function DepenseForm({ dep, onClose, onSaved }) {
       const { id, created_at, saisi_par, saisi_par_nom, annee_id, ...d } = v;
       if (dep) await api.put(`/depenses/${dep.id}`, { ...d, date_depense: d.date_depense.slice(0, 10) }); else await api.post("/depenses", d);
       toast(dep ? "Dépense modifiée" : `Dépense de ${fcfa(v.montant)} enregistrée`);
-      ["depenses", "caisse", "dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onSaved?.(v.date_depense?.slice(0, 10)); onClose();
+      ["depenses", "caisse", "dashboard", "rapport"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onSaved?.(v.date_depense?.slice(0, 10)); onClose();
     } catch (e) { setError(e); }
   };
   return (
@@ -39,6 +40,7 @@ function DepenseForm({ dep, onClose, onSaved }) {
           <Field label="Bénéficiaire"><Input value={v.beneficiaire || ""} onChange={set("beneficiaire")} placeholder="Fournisseur, personne…" /></Field>
           <Field label="N° de facture / pièce"><Input value={v.reference || ""} onChange={set("reference")} /></Field>
         </div>
+        <Field label="Activité" hint="La cantine et les cours du soir ont leurs propres comptes, à part de l'école."><Select value={v.activite || "ecole"} onChange={set("activite")}>{Object.entries(ACTIVITES).map(([k, a]) => <option key={k} value={k}>{a.nom}</option>)}</Select></Field>
         <Field label="Remarque"><Input value={v.note || ""} onChange={set("note")} /></Field>
       </div>
     </Modal>
@@ -54,11 +56,12 @@ export default function Depenses() {
   const [cat, setCat] = useState("");
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
-  const f = { du, au, categorie: cat };
+  const [act, setAct] = useActivite();
+  const f = { du, au, categorie: cat, activite: act };
   const { data, isLoading, error, isFetching } = useQuery({ queryKey: ["depenses", f], queryFn: () => api.get("/depenses", f), placeholderData: keepPreviousData });
   const peut = s.peut("depenses.ecrire");
   const supprimer = async () => {
-    try { await api.del(`/depenses/${del.id}`); toast("Dépense supprimée"); ["depenses", "caisse", "dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
+    try { await api.del(`/depenses/${del.id}`); toast("Dépense supprimée"); ["depenses", "caisse", "dashboard", "rapport"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); }
     catch (e) { toast(e.message, "error"); }
     setDel(null);
   };
@@ -66,7 +69,9 @@ export default function Depenses() {
 
   return (
     <>
-      <PageHead title="Dépenses" sub="Sorties d'argent de l'école">
+      <BandeauActivite act={act} />
+      <PageHead title={act === "ecole" ? "Dépenses" : `Dépenses — ${ACTIVITES[act].nom}`} sub={act === "ecole" ? "Sorties d'argent de l'école" : `Activité ${ACTIVITES[act].nom.toLowerCase()}, gérée à part de l'école`}>
+        <ChoixActivite value={act} onChange={setAct} />
         {peut && <button className="btn primary" onClick={() => setEdit("new")}><Plus size={17} />Nouvelle dépense</button>}
       </PageHead>
       {data && (
@@ -116,7 +121,7 @@ export default function Depenses() {
           </div>
         )}
       </div>
-      {edit && <DepenseForm dep={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={(d) => { if (d && d < du) setDu(d); if (d && d > au) setAu(d); }} />}
+      {edit && <DepenseForm act={act} dep={edit === "new" ? null : edit} onClose={() => setEdit(null)} onSaved={(d) => { if (d && d < du) setDu(d); if (d && d > au) setAu(d); }} />}
       {del && <Confirm danger title="Supprimer cette dépense ?" confirmLabel="Supprimer" message={`${del.libelle} — ${fcfa(del.montant)}`} onConfirm={supprimer} onClose={() => setDel(null)} />}
     </>
   );

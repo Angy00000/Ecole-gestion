@@ -3,16 +3,17 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Wallet, Search, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, CheckCircle2, Clock, Printer, PackageCheck, ShoppingCart } from "lucide-react";
 import { api } from "../lib/api";
+import { BandeauActivite } from "../components/Activite";
 import { useSession } from "../lib/session";
 import { fcfa, date, initiales, moisAbr, nombre } from "../lib/format";
 import { Select, Spinner, ErrorBox, Empty, PageHead, useToast } from "../components/ui";
 import Encaissement from "../components/Encaissement";
 
 const CONF = {
-  cantine: { titre: "Cantine", icon: Utensils, tone: "coral", sub: "Demi-pensionnaires et repas payés au jour", attendu: "Inscriptions cantine attendues" },
+  cantine: { titre: "Cantine", icon: Utensils, tone: "coral", sub: "Demi-pensionnaires et repas payés au jour", attendu: "Cantine attendue (inscription + mois échus)" },
   uniforme: { titre: "Uniformes et tenues de sport", icon: Shirt, tone: "teal", sub: "Uniformes et tenues de sport commandés à l'inscription", attendu: "Total attendu" },
   fournitures: { titre: "Fournitures", icon: PencilRuler, tone: "gold", sub: "Paiements des fournitures scolaires", attendu: "Total attendu" },
-  cours_soir: { titre: "Cours du soir", icon: MoonStar, tone: "azure", sub: "Élèves inscrits aux cours de renforcement (compris dans la mensualité)", attendu: null },
+  cours_soir: { titre: "Cours du soir", icon: MoonStar, tone: "azure", sub: "Élèves inscrits aux cours de renforcement, suivis à part de la scolarité", attendu: "Attendu (mois échus)" },
   cotisation: { titre: "Cotisation des fêtes", icon: PartyPopper, tone: "rose", sub: "Cotisations pour les fêtes de l'école", attendu: "Total attendu" },
 };
 
@@ -65,6 +66,7 @@ export default function Service({ typeFixe, embedded, onVendre }) {
 
   return (
     <>
+      {!embedded && (type === "cantine" || type === "cours_soir") && <BandeauActivite act={type} />}
       <PageHead title={embedded ? null : c.titre} sub={embedded ? null : `${c.sub} — ${s.annee?.libelle}`}>
         {rows.length > 0 && <button className="btn" onClick={exporter}><Download size={17} /><span className="hide-m">Exporter en Excel</span></button>}
         {rows.length > 0 && <button className="btn primary" onClick={() => nav(`/documents?type=service&svc=${type}&filtre=${filtre}${classe ? `&classe=${classe}` : ""}`)}><Printer size={17} />Imprimer par classe</button>}

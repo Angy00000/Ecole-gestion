@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, FileText, MessageSquareText } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
-import { date, initiales, note, TRIMESTRES, trimestreCourant, today } from "../lib/format";
+import { date, initiales, note, TRIMESTRES, today } from "../lib/format";
 import { RUBRIQUES, aDomaines } from "../lib/rubriques";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 
@@ -206,14 +206,19 @@ export default function Notes() {
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
   const notables = classes.data?.filter((c) => c.nb_matieres > 0) || [];
   const classeId = Number(params.get("classe")) || notables[0]?.id;
-  const trimestre = Number(params.get("t")) || trimestreCourant();
   const vue = params.get("vue") || "evaluations";
   const classe = notables.find((c) => c.id === classeId);
   const set = (k, v) => { const p = Object.fromEntries(params); p[k] = v; setParams(p); };
   const [form, setForm] = useState(null);
   const [saisie, setSaisie] = useState(null);
   const [del, setDel] = useState(null);
-  const evs = useQuery({ queryKey: ["evaluations", classeId, trimestre], queryFn: () => api.get("/evaluations", { classe_id: classeId, trimestre }), enabled: !!classeId });
+  // Toutes les évaluations de la classe : la composition affichée par défaut est la dernière
+  // pour laquelle des évaluations existent (1re composition s'il n'y en a encore aucune),
+  // au lieu d'une estimation d'après le mois en cours.
+  const toutes = useQuery({ queryKey: ["evaluations", classeId], queryFn: () => api.get("/evaluations", { classe_id: classeId }), enabled: !!classeId });
+  const tChoisi = Number(params.get("t"));
+  const trimestre = tChoisi || (toutes.data?.length ? Math.max(...toutes.data.map((e) => Number(e.trimestre) || 1)) : 1);
+  const evs = { ...toutes, data: toutes.data?.filter((e) => Number(e.trimestre) === trimestre) };
   const peut = s.peut("pedagogie.ecrire");
 
   const groupes = {};

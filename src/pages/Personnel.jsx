@@ -38,7 +38,15 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
         specialite: v.specialite, diplome: v.diplome, date_embauche: v.date_embauche || null, statut: v.statut, horaires: v.horaires, contact_urgence: v.contact_urgence, observations: v.observations, autres_services: autres.join(",") };
       if (s.peut("finances.lire")) { d.salaire = v.salaire || null; d.declare_ipres = !!v.declare_ipres; d.cadre = !!v.declare_ipres && !!v.cadre; d.ipres_numero = v.ipres_numero || null; }
       if (ens) d.classe_id = v.classe_id ? Number(v.classe_id) : null;
-      if (p) await api.put(`/enseignants/${p.id}`, d); else await api.post("/enseignants", d);
+      if (p) await api.put(`/enseignants/${p.id}`, d);
+      else {
+        try { await api.post("/enseignants", d); }
+        catch (e) {
+          // Même nom déjà dans le personnel : on ne crée une 2e fiche que si c'est vraiment une autre personne.
+          if (e.status !== 409 || !window.confirm(`${e.message}\n\nEst-ce vraiment une AUTRE personne qui porte le même nom ?`)) throw e;
+          await api.post("/enseignants", { ...d, confirmer_doublon: true });
+        }
+      }
       toast(p ? "Fiche mise à jour" : `${v.prenom} ${v.nom.toUpperCase()} ajouté(e)`);
       ["personnel", "enseignants", "classes", "salaires"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); onClose();
     } catch (e) { setError(e); }

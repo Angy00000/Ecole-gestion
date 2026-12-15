@@ -263,6 +263,9 @@ p { margin: 0; }
 .seg { display: inline-flex; padding: 4px; gap: 4px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
 .seg button { border: 0; background: none; height: 34px; padding: 0 14px; border-radius: 9px; cursor: pointer; font-weight: 700; color: var(--muted); }
 .seg button.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
+.seg a { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 9px; font-weight: 700; color: var(--muted); text-decoration: none; }
+.seg a.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
+.seg button svg { vertical-align: -3px; margin-right: 5px; }
 .seg.full { display: flex; }
 .seg.full button { flex: 1; }
 .seg button.on.F { color: var(--rose); }

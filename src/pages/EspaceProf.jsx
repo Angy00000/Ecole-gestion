@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Users, PenLine, CalendarCheck, CalendarClock, FileText, CalendarDays, ChevronRight, Handshake, Megaphone } from "lucide-react";
@@ -13,7 +14,9 @@ const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
 export default function EspaceProf() {
   const s = useSession();
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
-  const classe = classes.data?.[0];
+  // Plusieurs classes possibles (sa classe + accès en plus) : on choisit laquelle afficher.
+  const [choix, setChoix] = useState(null);
+  const classe = classes.data?.find((c) => c.id === choix) || classes.data?.[0];
   const eleves = useQuery({ queryKey: ["eleves", "prof", classe?.id, s.annee?.id], queryFn: () => api.get("/eleves", { classe_id: classe.id, annee_id: s.annee?.id, limit: 200 }), enabled: !!classe });
   const edt = useQuery({ queryKey: ["emploi", classe?.id], queryFn: () => api.get("/emploi", { classe_id: classe.id }), enabled: !!classe });
   if (classes.isLoading) return <Spinner />;
@@ -43,6 +46,7 @@ export default function EspaceProf() {
         <div className="grow">
           <span className="date"><CalendarDays size={15} />{JOURS[now.getDay()]} {now.getDate()} {MOIS[now.getMonth()]} {now.getFullYear()}</span>
           <h2>{salut} {s.user.prenom}</h2>
+          {classes.data.length > 1 && <div className="seg" style={{ marginBottom: 8, flexWrap: "wrap" }}>{classes.data.map((c) => <button key={c.id} className={c.id === classe.id ? "on" : ""} onClick={() => setChoix(c.id)}>{c.nom}</button>)}</div>}
           <p>Espace enseignant · classe de <strong>{classe.nom}</strong> · {rows.length || classe.effectif || 0} élèves · année {s.annee?.libelle}</p>
         </div>
       </section>

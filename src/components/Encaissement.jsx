@@ -8,6 +8,8 @@ import { Modal, Field, Input, Money, ErrorBox, Spinner, useToast } from "./ui";
 const moisAnnee = (a) => { const out = []; if (!a) return out; const d = new Date(a.debut); d.setDate(1); const f = new Date(a.fin); while (d <= f) { out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); d.setMonth(d.getMonth() + 1); } return out; };
 
 const MODE_IC = { especes: Banknote, wave: Smartphone, orange_money: Smartphone, cheque: FileText, virement: Landmark };
+// Paiements mensuels suivis à part : scolarité, cantine, cours du soir.
+const SERVICES_MOIS = [["mensualite", "Mensualités (scolarité)"], ["cantine_mois", "Cantine"], ["cours_soir", "Cours du soir"]];
 const EXTRAS = ["cantine_jour", "fournitures", "cotisation", "cours_vacances", "transport", "autre"];
 
 function ChoixEleve({ onPick }) {
@@ -63,7 +65,7 @@ export default function Encaissement({ inscriptionId: initIns, eleve: initEleve,
   const lignesDues = sit.data?.lignes.filter((l) => l.groupe !== "autre") || [];
   const frais = lignesDues.filter((l) => l.groupe === "frais");
   const mois = lignesDues.filter((l) => l.groupe === "mois" && l.du > 0);
-  const key = (l) => (l.groupe === "mois" ? `m:${l.mois}` : `f:${l.type}`);
+  const key = (l) => (l.groupe === "mois" ? `m:${l.type}:${l.mois}` : `f:${l.type}`);
 
   // Pré-sélection intelligente : frais d'inscription restants + premier mois non soldé
   useEffect(() => {
@@ -74,7 +76,7 @@ export default function Encaissement({ inscriptionId: initIns, eleve: initEleve,
       const ex = [];
       recu.lignes.forEach((l) => {
         if (["inscription", "uniforme", "tenue_sport", "cantine"].includes(l.type) && !l.libelle) s0[`f:${l.type}`] = l.montant;
-        else if (l.type === "mensualite") s0[`m:${l.mois}`] = l.montant;
+        else if (mois.some((x) => x.type === l.type && x.mois === l.mois)) s0[`m:${l.type}:${l.mois}`] = l.montant;
         else ex.push({ type: l.type, montant: l.montant, mois: l.mois || undefined, libelle: l.libelle ?? (l.type === "autre" ? "" : undefined),
           ...(l.type === "cantine_jour" ? { jours: Math.max(1, Math.round(l.montant / (tarif.cantine_jour || l.montant))) } : {}) });
       });
@@ -85,14 +87,18 @@ export default function Encaissement({ inscriptionId: initIns, eleve: initEleve,
       // Uniformes : uniforme + tenue de sport ; cantine : frais restants, sinon repas au jour ; autres : une ligne du service.
       const cibles = preset === "uniforme" ? ["uniforme", "tenue_sport"] : [preset];
       const dus = frais.filter((l) => cibles.includes(l.type) && l.du > l.paye);
+      // Cantine et cours du soir : premier mois non soldé du service s'il n'y a plus de frais à payer
+      const tMois = preset === "cantine" ? "cantine_mois" : preset === "cours_soir" ? "cours_soir" : null;
+      const mm = tMois && !dus.length ? mois.find((l) => l.type === tMois && l.du > l.paye) : null;
+      if (mm) dus.push(mm);
       dus.forEach((f) => { s0[key(f)] = f.du - f.paye; });
       if (!dus.length && preset !== "uniforme") ajouterExtra(preset === "cantine" ? "cantine_jour" : preset);
       setSel(s0);
       return;
     }
     frais.forEach((l) => { if (l.du > l.paye) s0[key(l)] = l.du - l.paye; });
-    const m = mois.find((l) => l.du > l.paye);
-    if (m && !Object.keys(s0).length) s0[key(m)] = m.du - m.paye;
+    // Premier mois non soldé de chaque service (scolarité, cantine, cours du soir), chacun sur sa propre ligne
+    if (!Object.keys(s0).length) SERVICES_MOIS.forEach(([t]) => { const m = mois.find((l) => l.type === t && l.du > l.paye); if (m) s0[key(m)] = m.du - m.paye; });
     setSel(s0);
   }, [sit.data]);
 
@@ -181,9 +187,10 @@ export default function Encaissement({ inscriptionId: initIns, eleve: initEleve,
               </div>
             </>}
 
-            <h4 className="enc-h">Mensualités {sit.data.inscription.annee}</h4>
+            {SERVICES_MOIS.filter(([t]) => t === "mensualite" || mois.some((l) => l.type === t)).map(([t, titre]) => <div key={t}>
+            <h4 className="enc-h">{titre} {sit.data.inscription.annee}</h4>
             <div className="months">
-              {mois.map((l) => {
+              {mois.filter((l) => l.type === t).map((l) => {
                 const k = key(l), on = k in sel, solde = l.paye >= l.du, partiel = l.paye > 0 && !solde;
                 return (
                   <button key={k} type="button" className={`month ${on ? "on" : ""} ${solde ? "paid" : partiel ? "partial" : ""}`} onClick={() => toggle(l)} disabled={solde && !on} title={solde ? `${moisLong(l.mois)} : déjà payé` : moisLong(l.mois)}>
@@ -194,6 +201,7 @@ export default function Encaissement({ inscriptionId: initIns, eleve: initEleve,
                 );
               })}
             </div>
+            </div>)}
 
             <h4 className="enc-h">Autres paiements</h4>
             <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>

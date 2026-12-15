@@ -9,7 +9,7 @@ let onExpire = () => {};
 export const setOnExpire = (fn) => { onExpire = fn; };
 
 export class ApiError extends Error {
-  constructor(message, status) { super(message); this.status = status; }
+  constructor(message, status, data) { super(message); this.status = status; this.data = data; }
 }
 
 import { garder, relire, ACCEPTE, mettreEnAttente, marquerHorsLigne, brancher } from "./horsLigne";
@@ -29,7 +29,7 @@ async function direct(method, path, body) {
   }
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== "/auth/login") { setToken(null); onExpire(); }
-  if (!res.ok) throw new ApiError(data.error || `Erreur ${res.status}`, res.status);
+  if (!res.ok) throw new ApiError(data.error || `Erreur ${res.status}`, res.status, data);
   return data;
 }
 brancher(direct);

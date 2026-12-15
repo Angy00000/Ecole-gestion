@@ -9,8 +9,8 @@ import { Field, Input, Money, Select, Spinner, ErrorBox, Empty, PageHead, Confir
 
 const MODE_IC = { especes: Banknote, wave: Smartphone, orange_money: Smartphone, cheque: FileText, virement: Landmark };
 // Ce qu'on peut encaisser en groupe (un reçu par élève).
-const QUOI = ["mensualite", "inscription", "uniforme", "tenue_sport", "cantine", "cotisation", "cours_soir", "cantine_jour", "fournitures", "transport", "cours_vacances", "autre"];
-const SUIVIS = ["mensualite", "inscription", "uniforme", "tenue_sport", "cantine", "cotisation", "cours_soir"];
+const QUOI = ["mensualite", "cantine_mois", "cours_soir", "inscription", "uniforme", "tenue_sport", "cantine", "cotisation", "cantine_jour", "fournitures", "transport", "cours_vacances", "autre"];
+const SUIVIS = ["mensualite", "cantine_mois", "inscription", "uniforme", "tenue_sport", "cantine", "cotisation", "cours_soir"];
 const moisAnnee = (a) => { const out = []; if (!a) return out; const d = new Date(a.debut); d.setDate(1); const f = new Date(a.fin); while (d <= f) { out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`); d.setMonth(d.getMonth() + 1); } return out; };
 
 export default function EncaissementGroupe() {
@@ -39,7 +39,7 @@ export default function EncaissementGroupe() {
   const [confirmer, setConfirmer] = useState(false);
   const [resultat, setResultat] = useState(null);
 
-  const avecMois = type === "mensualite" || type === "cours_soir";
+  const avecMois = ["mensualite", "cantine_mois", "cours_soir"].includes(type);
   const classes = useQuery({ queryKey: ["classes", s.annee?.id], queryFn: () => api.get("/classes", { annee_id: s.annee?.id }) });
   const liste = useQuery({
     queryKey: ["enc-groupe", s.annee?.id, classe, type, avecMois ? mois : ""],

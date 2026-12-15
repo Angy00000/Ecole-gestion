@@ -257,9 +257,10 @@ function Utilisateurs() {
   const save = async () => {
     setError(null);
     try {
-      const { id, dernier_login, created_at, enseignant, classes, enseignant_id, ...d } = form;
+      const { id, dernier_login, created_at, enseignant, classes, enseignant_id, autres_classes_noms, ...d } = form;
       if (!d.mot_de_passe) delete d.mot_de_passe;
       d.classe_id = d.classe_id ? Number(d.classe_id) : null;
+      d.autres_classes = (d.autres_classes || []).map(Number).filter((x) => x && x !== d.classe_id);
       if (id) await api.put(`/utilisateurs/${id}`, d); else await api.post("/utilisateurs", d);
       toast(id ? "Compte mis à jour" : `Compte créé pour ${d.prenom}`);
       ["utilisateurs", "enseignants"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); setForm(null);
@@ -283,10 +284,10 @@ function Utilisateurs() {
               <tr key={u.id}>
                 <td><div className="person"><span className="avatar round">{initiales(u.prenom, u.nom)}</span><div><strong>{u.prenom} {u.nom}</strong><span>{u.email}</span></div></div></td>
                 <td>{lib(u.role)} <span className="xs muted">· {nbDroits(u)}{perso(u) ? " (personnalisés)" : ""}</span>
-                  {u.classe_seule && <div className="xs" style={{ color: "var(--teal)" }}>Seulement sa classe{u.classes ? ` : ${u.classes}` : " (aucune classe liée)"}</div>}</td>
+                  {u.classe_seule && <div className="xs" style={{ color: "var(--teal)" }}>Seulement sa classe{u.classes ? ` : ${u.classes}` : " (aucune classe liée)"}{u.autres_classes_noms ? ` · aussi : ${u.autres_classes_noms}` : ""}</div>}</td>
                 <td className="hide-m">{u.dernier_login ? dateHeure(u.dernier_login) : <span className="muted">Jamais</span>}</td>
                 <td>{u.actif ? <span className="badge green">Actif</span> : <span className="badge coral">Désactivé</span>}</td>
-                <td className="r"><button className="btn sm ghost" onClick={() => { setError(null); setForm({ ...u, mot_de_passe: "", classe_id: u.classe_id || "" }); }}><Pencil size={14} />Modifier</button></td>
+                <td className="r"><button className="btn sm ghost" onClick={() => { setError(null); setForm({ ...u, mot_de_passe: "", classe_id: u.classe_id || "", autres_classes: u.autres_classes || [] }); }}><Pencil size={14} />Modifier</button></td>
               </tr>
             ))}
           </tbody>
@@ -321,6 +322,14 @@ function Utilisateurs() {
                   {classesQ.data?.map((c) => <option key={c.id} value={c.id}>{c.nom}{c.titulaire && Number(form.classe_id) !== c.id ? ` (déjà : ${c.titulaire})` : ""}</option>)}
                 </Select>
               </Field>}
+{(form.role === "professeur" || form.classe_seule) && <Field label="Autres classes (accès en plus)" hint="Par exemple un maître qui a aussi une autre classe : il pourra y saisir les notes, faire l'appel et voir les élèves.">
+                <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+                  {classesQ.data?.filter((c) => c.id !== Number(form.classe_id)).map((c) => { const on = (form.autres_classes || []).map(Number).includes(c.id); return (
+                    <label key={c.id} className={`chip ${on ? "on" : ""}`} style={{ cursor: "pointer", display: "inline-flex", gap: 6, alignItems: "center" }}>
+                      <input type="checkbox" checked={on} onChange={() => setForm({ ...form, autres_classes: on ? form.autres_classes.filter((x) => Number(x) !== c.id) : [...(form.autres_classes || []), c.id] })} />{c.nom}
+                    </label>); })}
+                </div>
+              </Field>}
             </div>
             {form.role === "admin" ? <div className="alert info">L'administrateur a accès à tout.</div> : <>
               <div className="between"><strong>Accès</strong>{perso(form) && <button type="button" className="btn sm ghost" onClick={() => setForm({ ...form, droits: null })}>Revenir aux accès du rôle « {lib(form.role)} »</button>}</div>
@@ -331,7 +340,7 @@ function Utilisateurs() {
                   </div>
                 ))}
               </div>
-              <label className="check"><input type="checkbox" checked={!!form.classe_seule} onChange={(e) => setForm({ ...form, classe_seule: e.target.checked })} /><span><strong>Seulement sa classe</strong> — ne voit que les élèves, notes, absences et emploi du temps de la classe dont il est titulaire</span></label>
+              <label className="check"><input type="checkbox" checked={!!form.classe_seule} onChange={(e) => setForm({ ...form, classe_seule: e.target.checked })} /><span><strong>Seulement ses classes</strong> — ne voit que les élèves, notes, absences et emploi du temps de sa classe et des autres classes cochées</span></label>
               {form.classe_seule && !form.classe_id && <p className="xs" style={{ color: "var(--coral)" }}>Choisissez sa classe ci-dessus, sinon la personne ne verra aucune classe.</p>}
             </>}
             {form.id && <label className="check"><input type="checkbox" checked={form.actif} onChange={(e) => setForm({ ...form, actif: e.target.checked })} />Compte actif</label>}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, today, moisLong, MODES } from "../lib/format";
@@ -31,6 +32,8 @@ export default function EleveForm({ eleve, classeActuelle, onClose, onSaved }) {
   const [v, setV] = useState(() => ({ ...VIDE, ...(eleve || {}), date_naissance: eleve?.date_naissance?.slice(0, 10) || "" }));
   const [ins, setIns] = useState({ classe_id: "", cantine: false, date_inscription: today(), type: "nouvelle", gratuit: false, inscription_offerte: false, mensualite_speciale: null, uniforme: false, tenue_sport: false, cours_soir: true, reduction_inscription: 0 });
   const [error, setError] = useState(null);
+  const [doublon, setDoublon] = useState(null); // élève qui existe déjà : on propose d'ouvrir sa fiche
+  const nav = useNavigate();
   const [payer, setPayer] = useState(true);
   const [paye, setPaye] = useState({});
   const [modePay, setModePay] = useState("especes");
@@ -53,7 +56,14 @@ export default function EleveForm({ eleve, classeActuelle, onClose, onSaved }) {
         toast("Fiche de l'élève mise à jour");
         onSaved?.(eleve.id);
       } else {
-        const r = await api.post("/eleves", { eleve: v, inscription: { ...ins, annee_id: s.annee?.id } });
+        const corps = { eleve: v, inscription: { ...ins, annee_id: s.annee?.id } };
+        let r;
+        try { r = await api.post("/eleves", doublon?.confirme ? { ...corps, confirmer_doublon: true } : corps); }
+        catch (e) {
+          // Élève déjà enregistré : on montre sa fiche au lieu d'en créer une 2e (sauf homonyme confirmé).
+          if (e.status === 409 && e.data?.doublon) { setDoublon({ ...e.data.doublon, message: e.message }); setBusy(false); return; }
+          throw e;
+        }
         let recuId = null;
         const lignesPay = articles.map((a) => ({ type: a.type, mois: a.mois, montant: montantPaye(a) })).filter((l) => l.montant > 0);
         if (peutEncaisser && payer && lignesPay.length) {
@@ -104,6 +114,16 @@ export default function EleveForm({ eleve, classeActuelle, onClose, onSaved }) {
     </>}>
       <div>
         <ErrorBox error={error} />
+        {doublon && !doublon.confirme && (
+          <div className="alert" style={{ margin: "14px 22px", display: "block" }}>
+            <strong>Cet élève existe déjà.</strong> {doublon.message}
+            <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+              <button className="btn primary" onClick={() => { onClose?.(); nav(`/eleves/${doublon.eleve_id}?changer_classe=1`); }}>Ouvrir sa fiche (changer de classe)</button>
+              <button className="btn" onClick={() => setDoublon({ ...doublon, confirme: true })}>C'est un autre enfant (homonyme)</button>
+            </div>
+          </div>
+        )}
+        {doublon?.confirme && <div className="alert info" style={{ margin: "14px 22px" }}>Homonyme confirmé : cliquez à nouveau sur le bouton d'inscription pour créer la fiche.</div>}
 
         <Sec icon={User} tone="teal" title="Identité de l'élève">
           <div className="grid g3">

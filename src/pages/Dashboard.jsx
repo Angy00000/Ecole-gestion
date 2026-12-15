@@ -11,7 +11,7 @@ import { Spinner, ErrorBox, Empty } from "../components/ui";
 import { Ring, Donut, ClassBars, AreaChart } from "../components/charts";
 import MiseEnRoute from "../components/MiseEnRoute";
 
-const TYPES = { inscription: "Inscription", uniforme: "Uniforme", mensualite: "Mensualité", cantine: "Cantine", fournitures: "Fournitures", cours_vacances: "Cours de vacances", autre: "Autre" };
+const TYPES = { inscription: "Inscription", uniforme: "Uniforme", mensualite: "Mensualité", cantine: "Cantine", cantine_mois: "Cantine (mois)", cours_soir: "Cours du soir", fournitures: "Fournitures", cours_vacances: "Cours de vacances", autre: "Autre" };
 const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 
@@ -110,8 +110,8 @@ export default function Dashboard() {
       <Kpi icon={Users} tone="teal" label="Élèves inscrits" value={nombre(e.total)} sub={<><Sparkles size={14} />{e.nouveaux} nouveaux · {e.reinscrits} réinscrits</>} />
       {f ? <>
         <Kpi icon={AlertTriangle} tone="coral" label="Reste à recouvrer" value={F(nombre(f.impayes?.total || 0))} unit={discret ? null : "F"} sub={<Link to="/impayes" style={{ color: "inherit" }}>{f.impayes?.eleves || 0} élève{f.impayes?.eleves > 1 ? "s" : ""} en retard →</Link>} />
-        <Kpi icon={Wallet} tone="green" label="Encaissé aujourd'hui" value={F(nombre(f.jour))} unit={discret ? null : "F"} sub={discret ? "Montants masqués" : `${f.nb_jour} paiement${f.nb_jour > 1 ? "s" : ""} enregistré${f.nb_jour > 1 ? "s" : ""}`} />
-        <Kpi icon={TrendingUp} tone="gold" label="Encaissé ce mois" value={F(nombre(f.mois))} unit={discret ? null : "F"} sub={discret ? "Montants masqués" : `${fcfa(f.annee)} depuis le début de l'année`} />
+        <Kpi icon={Wallet} tone="green" label="École — encaissé aujourd'hui" value={F(nombre(f.jour))} unit={discret ? null : "F"} sub={discret ? "Montants masqués" : `${f.nb_jour} paiement${f.nb_jour > 1 ? "s" : ""} enregistré${f.nb_jour > 1 ? "s" : ""}`} />
+        <Kpi icon={TrendingUp} tone="gold" label="École — encaissé ce mois" value={F(nombre(f.mois))} unit={discret ? null : "F"} sub={discret ? "Montants masqués" : `${fcfa(f.annee)} depuis le début de l'année`} />
       </> : <>
         <Kpi icon={Utensils} tone="coral" label="Demi-pensionnaires" value={nombre(e.cantine)} sub={`${e.total ? Math.round((e.cantine / e.total) * 100) : 0} % des élèves`} />
         <Kpi icon={School} tone="gold" label="Classes ouvertes" value={data.classes.length} sub="pour l'année en cours" />
@@ -140,7 +140,7 @@ export default function Dashboard() {
 
       {f && (
         <div className="card c7">
-          <div className="card-head"><h3>Encaissements</h3><span className="badge teal">6 derniers mois</span><Link className="link" to="/paiements">Voir les reçus <ChevronRight size={15} /></Link></div>
+          <div className="card-head"><h3>Encaissements de l'école</h3><span className="badge teal">6 derniers mois, hors cantine et cours du soir</span><Link className="link" to="/paiements">Voir les reçus <ChevronRight size={15} /></Link></div>
           <div className="card-body" style={discret ? { position: "relative" } : undefined}>
             <div style={discret ? { filter: "blur(14px)", pointerEvents: "none", userSelect: "none" } : undefined} aria-hidden={discret}><AreaChart data={f.evolution} /></div>
             {discret && <button className="btn sm" style={{ position: "absolute", inset: 0, margin: "auto", width: "fit-content", height: "fit-content" }} onClick={() => setDiscret(false)}><Eye size={15} />Afficher les chiffres</button>}

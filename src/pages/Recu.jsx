@@ -9,6 +9,8 @@ import { useSession } from "../lib/session";
 import { fcfa, date, dateHeure, enLettres, libelleLigne, moisAbr, MODES } from "../lib/format";
 import { Spinner, ErrorBox, Modal, Field, Input, Confirm, useToast } from "../components/ui";
 
+// Préfixe des pastilles de mois pour les services suivis à part de la scolarité.
+const PREF = { cantine_mois: "Cantine ", cours_soir: "Soir " };
 // Analyse de la situation pour le reçu : détail cumulé par ligne + tout ce qui reste à payer.
 function analyse(sit) {
   const mois = new Date().toISOString().slice(0, 7);
@@ -86,20 +88,20 @@ export function Ticket({ r, etab, sit, copie, rectifie }) {
               )}
               {a.retard.length > 0 && (
                 <div className="t-grp">
-                  <h3>Mensualités en retard (mois terminés)</h3>
-                  {a.retard.length > 4 ? <div className="t-chips due">{a.retard.map((l) => <span key={l.mois}>{moisAbr(l.mois)} {l.mois.slice(2, 4)} : <b>{fcfa(a.reste(l))}</b>{l.paye > 0 ? ` (sur ${fcfa(l.du)})` : ""}</span>)}<span className="t-sum">Total retard : <b>{fcfa(a.tRetard)}</b></span></div> : a.retard.map((l) => <div key={l.mois} className="t-row"><span>{libelleLigne(l)} <em>{l.paye > 0 ? `(dû ${fcfa(l.du)}, réglé ${fcfa(l.paye)})` : "(non payé)"}</em></span><strong>{fcfa(a.reste(l))}</strong></div>)}
+                  <h3>Mois en retard (mois terminés)</h3>
+                  {a.retard.length > 4 ? <div className="t-chips due">{a.retard.map((l) => <span key={l.type + l.mois}>{PREF[l.type] || ""}{moisAbr(l.mois)} {l.mois.slice(2, 4)} : <b>{fcfa(a.reste(l))}</b>{l.paye > 0 ? ` (sur ${fcfa(l.du)})` : ""}</span>)}<span className="t-sum">Total retard : <b>{fcfa(a.tRetard)}</b></span></div> : a.retard.map((l) => <div key={l.type + l.mois} className="t-row"><span>{libelleLigne(l)} <em>{l.paye > 0 ? `(dû ${fcfa(l.du)}, réglé ${fcfa(l.paye)})` : "(non payé)"}</em></span><strong>{fcfa(a.reste(l))}</strong></div>)}
                 </div>
               )}
               {a.courant.length > 0 && (
                 <div className="t-grp">
                   <h3>Mois en cours</h3>
-                  {a.courant.map((l) => <div key={l.mois} className="t-row"><span>{libelleLigne(l)} <em>{l.paye > 0 ? `(dû ${fcfa(l.du)}, réglé ${fcfa(l.paye)})` : "(à payer ce mois)"}</em></span><strong>{fcfa(a.reste(l))}</strong></div>)}
+                  {a.courant.map((l) => <div key={l.type + l.mois} className="t-row"><span>{libelleLigne(l)} <em>{l.paye > 0 ? `(dû ${fcfa(l.du)}, réglé ${fcfa(l.paye)})` : "(à payer ce mois)"}</em></span><strong>{fcfa(a.reste(l))}</strong></div>)}
                 </div>
               )}
               {a.avenir.length > 0 && (
                 <div className="t-grp">
-                  <h3>Mensualités à venir</h3>
-                  <div className="t-chips">{a.avenir.map((l) => <span key={l.mois}>{moisAbr(l.mois)} {l.mois.slice(2, 4)} : <b>{fcfa(a.reste(l))}</b></span>)}</div>
+                  <h3>Mois à venir</h3>
+                  <div className="t-chips">{a.avenir.map((l) => <span key={l.type + l.mois}>{PREF[l.type] || ""}{moisAbr(l.mois)} {l.mois.slice(2, 4)} : <b>{fcfa(a.reste(l))}</b></span>)}</div>
                 </div>
               )}
             </>
