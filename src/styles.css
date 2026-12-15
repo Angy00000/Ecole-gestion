@@ -1662,3 +1662,22 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 @media (max-width: 600px) { .mer-liste li { flex-wrap: wrap; } .mer-liste li > div { flex-basis: calc(100% - 38px) !important; } .mer-liste li .btn { margin-left: 38px; } .demo-bandeau { flex-wrap: wrap; } .demo-bandeau > span { flex-basis: calc(100% - 30px) !important; } .demo-bandeau .btn { margin-left: 30px; } }
 .mer-sous { padding: 10px 18px 6px; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border-top: 1px solid var(--line); }
 .mer-liste li.oubli .mer-num { border: 0; color: #d97706; }
+
+/* Téléphone : fenêtres et saisie des notes sans débordement (bouton Enregistrer et colonne Absent visibles) */
+@media (max-width: 560px) {
+  .overlay { padding: 8px; }
+  .modal { border-radius: 18px; max-height: calc(100dvh - 16px); }
+  .modal-head { padding: 14px 16px; }
+  .modal-head h2 { font-size: 16px; }
+  .modal-body { padding: 4px 12px 8px; }
+  .modal-foot { flex-wrap: wrap; gap: 8px; padding: 12px 14px; border-radius: 0 0 18px 18px; }
+  .modal-foot > span:first-child { flex-basis: 100%; margin-right: 0 !important; }
+  .modal-foot .btn { flex: 1 1 auto; justify-content: center; min-width: 0; }
+  .saisie-notes th:first-child, .saisie-notes td:first-child { display: none; }
+  .saisie-notes th, .saisie-notes td { padding-left: 6px; padding-right: 6px; }
+  .saisie-notes th:nth-child(3), .saisie-notes th:nth-child(4) { width: auto !important; }
+  .saisie-notes .avatar { display: none; }
+  .saisie-notes .person strong { font-size: 13px; }
+  .saisie-notes .note-in { width: 64px; min-width: 0; padding: 0 8px; }
+  .saisie-notes .check { gap: 4px; font-size: 12px; }
+}

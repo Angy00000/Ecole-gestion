@@ -107,7 +107,7 @@ function Saisie({ evaluationId, onClose }) {
         <button className="btn primary" onClick={save} disabled={busy || Object.values(vals).some((x) => invalide(x.note))}><Save size={16} />Enregistrer les notes</button>
       </>}>
       <div className="table-wrap">
-        <table className="table">
+        <table className="table saisie-notes">
           <thead><tr><th style={{ width: 40 }}>#</th><th>Élève</th><th style={{ width: 150 }}>Note / {ev.bareme}</th><th style={{ width: 110 }}>Absent</th></tr></thead>
           <tbody>
             {data.notes.map((n, i) => {
