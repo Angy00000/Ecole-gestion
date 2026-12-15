@@ -223,6 +223,10 @@ export default function Notes() {
 
   const groupes = {};
   (evs.data || []).forEach((e) => { (groupes[e.matiere] ||= []).push(e); });
+  // Matières dans l'ordre du bulletin ; dans chaque matière, les devoirs par date puis la composition.
+  const ordreMat = (l) => Math.min(...l.map((e) => Number(e.matiere_ordre ?? 999)));
+  const groupesTries = Object.entries(groupes).sort((a, b) => ordreMat(a[1]) - ordreMat(b[1]) || a[0].localeCompare(b[0]))
+    .map(([m, l]) => [m, [...l].sort((a, b) => (a.type === "composition") - (b.type === "composition") || String(a.date_eval || "").localeCompare(String(b.date_eval || "")) || a.id - b.id)]);
   const supprimer = async () => {
     try { await api.del(`/evaluations/${del.id}`); toast("Évaluation supprimée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); qc.invalidateQueries({ queryKey: ["bulletins"] }); } catch (e) { toast(e.message, "error"); }
     setDel(null);
@@ -254,12 +258,12 @@ export default function Notes() {
           </Empty></div>
         ) : (
           <div className="eval-grid">
-            {Object.entries(groupes).map(([mat, list]) => (
-              <div key={mat} className="card">
+            {groupesTries.map(([mat, list]) => (
+              <div key={mat} className="card eval-mat">
                 <div className="card-head" style={{ paddingBottom: 12 }}><h3>{mat}</h3><span className="badge">{list.length}</span></div>
                 <ul className="feed" style={{ paddingTop: 0 }}>
                   {list.map((e) => (
-                    <li key={e.id} onClick={() => setSaisie(e.id)}>
+                    <li key={e.id} className="eval-li" onClick={() => setSaisie(e.id)}>
                       <span className={`ic ${e.type === "composition" ? "gold" : "teal"}`} style={{ width: 38, height: 38, borderRadius: 12, display: "grid", placeItems: "center" }}><FileText size={17} /></span>
                       <div className="grow"><strong>{e.type === "composition" ? "Composition" : "Devoir"}{e.libelle ? ` — ${e.libelle}` : ""}</strong><span>{date(e.date_eval)} · sur {e.bareme} · {e.saisies}/{e.effectif} notes</span></div>
                       <span className="amount" title="Moyenne">{note(e.moyenne)}</span>
