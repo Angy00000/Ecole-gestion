@@ -8,5 +8,6 @@ export const RUBRIQUES = [
   { activite: "Anglais" },
   { activite: "Récitation / chant" },
   { activite: "Informatique" },
+  { activite: "Arts plastiques" },
 ];
 export const aDomaines = (r) => !!r?.ressources;

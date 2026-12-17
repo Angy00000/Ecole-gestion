@@ -2979,6 +2979,7 @@ const RUBRIQUES = [
   { activite: "Anglais" },
   { activite: "Récitation / chant" },
   { activite: "Informatique" },
+  { activite: "Arts plastiques" },
 ];
 // Trouve ou crée dans la classe la matière d'une rubrique : « Activité — Ressources — Détail », « Activité — Compétences [— Détail] » ou « Activité ».
 const matiereRubrique = async (classe_id, r) => {
