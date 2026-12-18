@@ -13,21 +13,16 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const qc = useQueryClient();
   const mats = useQuery({ queryKey: ["matieres", classe.id], queryFn: () => api.get(`/classes/${classe.id}/matieres`) });
   const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "devoir", libelle: "", date_eval: today(), bareme: "", trimestre });
-  const [rub, setRub] = useState({ activite: "", domaine: "ressources", detail: "", choix: "" });
+  const [rub, setRub] = useState({ activite: "", domaine: "ressources" });
   const cat = RUBRIQUES.find((x) => x.activite === rub.activite);
-  const listeDetails = cat ? (rub.domaine === "ressources" ? cat.ressources : cat.competences) || [] : [];
-  const pret = cat && (!aDomaines(cat) || (listeDetails.length ? listeDetails.includes(rub.detail) : !!rub.choix));
-  const nomBulletin = !cat ? "" : !aDomaines(cat) ? cat.activite
-    : `${cat.activite} — ${rub.domaine === "ressources" ? "Ressources" : "Compétences"}${listeDetails.length ? ` — ${rub.detail || "…"}` : ""}`;
+  const pret = !!cat;
+  const nomBulletin = !cat ? "" : !aDomaines(cat) ? cat.activite : `${cat.activite} — ${rub.domaine === "ressources" ? "Ressources" : "Compétences"}`;
   const [error, setError] = useState(null);
   const save = async () => {
     setError(null);
     try {
       const d = { classe_id: classe.id, matiere_id: v.matiere_id, trimestre: v.trimestre, type: v.type, libelle: v.libelle, date_eval: v.date_eval, bareme: v.bareme || null };
-      if (cat) {
-        d.rubrique = { activite: cat.activite, domaine: rub.domaine, detail: rub.detail };
-        if (aDomaines(cat) && !listeDetails.length && rub.choix && !(v.libelle || "").startsWith(rub.choix)) d.libelle = v.libelle ? `${rub.choix} — ${v.libelle}` : rub.choix;
-      }
+      if (cat) d.rubrique = { activite: cat.activite, domaine: rub.domaine };
       const r = ev ? await api.put(`/evaluations/${ev.id}`, d) : await api.post("/evaluations", d);
       toast(ev ? "Évaluation modifiée" : "Évaluation créée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); onSaved(r);
     } catch (e) { setError(e); }
@@ -42,19 +37,14 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
       <div className="stack" style={{ gap: 14 }}>
         <ErrorBox error={error} />
         {ev && m && <p className="small">Matière actuelle : <strong>{m.nom}</strong></p>}
-        <Field label={ev ? "Changer de matière" : "Matière"} required={!ev}><Select value={rub.activite} onChange={(e) => setRub({ activite: e.target.value, domaine: "ressources", detail: "", choix: "" })} autoFocus>
+        <Field label={ev ? "Changer de matière" : "Matière"} required={!ev}><Select value={rub.activite} onChange={(e) => setRub({ activite: e.target.value, domaine: "ressources" })} autoFocus>
           <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{RUBRIQUES.map((x) => <option key={x.activite}>{x.activite}</option>)}
         </Select></Field>
         {cat && aDomaines(cat) && <>
           <Field label="Domaine"><div className="seg full">
-            <button type="button" className={rub.domaine === "ressources" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "ressources", detail: "", choix: "" })}>Ressources</button>
-            <button type="button" className={rub.domaine === "competences" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "competences", detail: "", choix: "" })}>Compétences</button>
+            <button type="button" className={rub.domaine === "ressources" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "ressources" })}>Ressources</button>
+            <button type="button" className={rub.domaine === "competences" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "competences" })}>Compétences</button>
           </div></Field>
-          {listeDetails.length > 0
-            ? <Field label={rub.domaine === "ressources" ? "Ressource évaluée" : "Compétence évaluée"} required><Select value={rub.detail} onChange={(e) => setRub({ ...rub, detail: e.target.value })}>
-                <option value="">Choisir…</option>{listeDetails.map((x) => <option key={x}>{x}</option>)}</Select></Field>
-            : <Field label="Matière évaluée" required hint="Une seule ligne Compétences sur le bulletin"><Select value={rub.choix} onChange={(e) => setRub({ ...rub, choix: e.target.value })}>
-                <option value="">Choisir…</option>{cat.choix.map((x) => <option key={x}>{x}</option>)}</Select></Field>}
         </>}
         {cat && <p className="xs muted">Sur le bulletin : <strong>{nomBulletin}</strong></p>}
         <Field label="Type"><div className="seg full">

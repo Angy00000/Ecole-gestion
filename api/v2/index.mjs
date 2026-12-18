@@ -2971,35 +2971,27 @@ const detailsEmploi = (nom, libelles) => {
   return l.length > 1 ? l : [nom];
 };
 // Catalogue des évaluations de l'école (même liste que src/lib/rubriques.js).
+// Comme au CSJB : les grandes activités se notent directement sur « Activité — Ressources » ou « Activité — Compétences ».
 const RUBRIQUES = [
-  { activite: "Mathématiques", ressources: ["Activités numériques", "Activités géométriques", "Activités de mesure", "Résolution de problèmes"], competences: ["Problème"] },
-  { activite: "Langue et communication", ressources: ["Compréhension du texte", "Vocabulaire", "Grammaire", "Conjugaison", "Orthographe", "Lecture"], competences: ["Production d'écrits"] },
-  { activite: "Découverte du monde", ressources: ["Histoire", "Géographie", "IST"], choix: ["IST", "Histoire", "Géographie"] },
-  { activite: "EDD", ressources: ["Vivre ensemble", "Vivre dans son milieu"], choix: ["Vivre ensemble", "Vivre dans son milieu"] },
+  { activite: "Mathématiques", domaines: true },
+  { activite: "Langue et communication", domaines: true },
+  { activite: "Découverte du monde", domaines: true },
+  { activite: "EDD", domaines: true },
   { activite: "Anglais" },
   { activite: "Récitation / chant" },
   { activite: "Informatique" },
   { activite: "Arts plastiques" },
 ];
-// Trouve ou crée dans la classe la matière d'une rubrique : « Activité — Ressources — Détail », « Activité — Compétences [— Détail] » ou « Activité ».
+// Trouve ou crée dans la classe la matière d'une rubrique : « Activité — Ressources », « Activité — Compétences » ou « Activité ».
 const matiereRubrique = async (classe_id, r) => {
   const i = RUBRIQUES.findIndex((x) => x.activite === r?.activite);
   if (i < 0) fail(400, "Matière inconnue.");
   const cat = RUBRIQUES[i];
   let nom = cat.activite, ordre = (i + 1) * 100;
-  if (cat.ressources) {
-    if (r.domaine === "ressources") {
-      const k = cat.ressources.indexOf(r.detail);
-      if (k < 0) fail(400, "Choisissez la ressource évaluée.");
-      nom += ` — Ressources — ${r.detail}`; ordre += k + 1;
-    } else if (r.domaine === "competences") {
-      nom += " — Compétences";
-      if (cat.competences) {
-        const k = cat.competences.indexOf(r.detail);
-        if (k < 0) fail(400, "Choisissez la compétence évaluée.");
-        nom += ` — ${r.detail}`; ordre += 50 + k + 1;
-      } else ordre += 50;
-    } else fail(400, "Choisissez Ressources ou Compétences.");
+  if (cat.domaines) {
+    if (r.domaine === "ressources") nom += " — Ressources";
+    else if (r.domaine === "competences") { nom += " — Compétences"; ordre += 50; }
+    else fail(400, "Choisissez Ressources ou Compétences.");
   }
   const ex = await one("select id from app.matieres where classe_id=$1 and lower(nom)=lower($2)", [classe_id, nom]);
   if (ex) { await q("update app.matieres set ordre=$2 where id=$1", [ex.id, ordre]); return ex.id; }
