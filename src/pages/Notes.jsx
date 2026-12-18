@@ -5,24 +5,20 @@ import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, F
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { date, initiales, note, TRIMESTRES, today } from "../lib/format";
-import { RUBRIQUES, aDomaines } from "../lib/rubriques";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
 
 function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const toast = useToast();
   const qc = useQueryClient();
+  // Comme au CSJB : on choisit directement la ligne du bulletin (ex. « Mathématiques — Compétences »),
+  // et la note maximale est celle réglée pour cette ligne dans la classe.
   const mats = useQuery({ queryKey: ["matieres", classe.id], queryFn: () => api.get(`/classes/${classe.id}/matieres`) });
   const [v, setV] = useState(ev ? { ...ev, date_eval: ev.date_eval.slice(0, 10) } : { matiere_id: "", type: "devoir", libelle: "", date_eval: today(), bareme: "", trimestre });
-  const [rub, setRub] = useState({ activite: "", domaine: "ressources" });
-  const cat = RUBRIQUES.find((x) => x.activite === rub.activite);
-  const pret = !!cat;
-  const nomBulletin = !cat ? "" : !aDomaines(cat) ? cat.activite : `${cat.activite} — ${rub.domaine === "ressources" ? "Ressources" : "Compétences"}`;
   const [error, setError] = useState(null);
   const save = async () => {
     setError(null);
     try {
       const d = { classe_id: classe.id, matiere_id: v.matiere_id, trimestre: v.trimestre, type: v.type, libelle: v.libelle, date_eval: v.date_eval, bareme: v.bareme || null };
-      if (cat) d.rubrique = { activite: cat.activite, domaine: rub.domaine };
       const r = ev ? await api.put(`/evaluations/${ev.id}`, d) : await api.post("/evaluations", d);
       toast(ev ? "Évaluation modifiée" : "Évaluation créée"); qc.invalidateQueries({ queryKey: ["evaluations"] }); onSaved(r);
     } catch (e) { setError(e); }
@@ -32,21 +28,13 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   return (
     <Modal title={ev ? "Modifier l'évaluation" : `Nouvelle évaluation — ${classe.nom}`} onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Annuler</button>
-      <button className="btn primary" onClick={save} disabled={ev ? (!!cat && !pret) : !pret}>{ev ? "Enregistrer" : "Créer et saisir les notes"}</button>
+      <button className="btn primary" onClick={save} disabled={!v.matiere_id}>{ev ? "Enregistrer" : "Créer et saisir les notes"}</button>
     </>}>
       <div className="stack" style={{ gap: 14 }}>
         <ErrorBox error={error} />
-        {ev && m && <p className="small">Matière actuelle : <strong>{m.nom}</strong></p>}
-        <Field label={ev ? "Changer de matière" : "Matière"} required={!ev}><Select value={rub.activite} onChange={(e) => setRub({ activite: e.target.value, domaine: "ressources" })} autoFocus>
-          <option value="">{ev ? "Garder la matière actuelle" : "Choisir…"}</option>{RUBRIQUES.map((x) => <option key={x.activite}>{x.activite}</option>)}
+        <Field label="Matière" required><Select value={v.matiere_id} onChange={(e) => { const x = mats.data?.find((y) => y.id == e.target.value); setV({ ...v, matiere_id: e.target.value, bareme: x ? x.bareme : "" }); }} autoFocus>
+          <option value="">{mats.isLoading ? "Chargement…" : "Choisir…"}</option>{mats.data?.map((x) => <option key={x.id} value={x.id}>{x.nom} (sur {x.bareme})</option>)}
         </Select></Field>
-        {cat && aDomaines(cat) && <>
-          <Field label="Domaine"><div className="seg full">
-            <button type="button" className={rub.domaine === "ressources" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "ressources" })}>Ressources</button>
-            <button type="button" className={rub.domaine === "competences" ? "on" : ""} onClick={() => setRub({ ...rub, domaine: "competences" })}>Compétences</button>
-          </div></Field>
-        </>}
-        {cat && <p className="xs muted">Sur le bulletin : <strong>{nomBulletin}</strong></p>}
         <Field label="Type"><div className="seg full">
           <button type="button" className={v.type === "devoir" ? "on" : ""} onClick={() => setV({ ...v, type: "devoir" })}>Devoir</button>
           <button type="button" className={v.type === "composition" ? "on" : ""} onClick={() => setV({ ...v, type: "composition" })}>Composition</button>
@@ -54,7 +42,7 @@ function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
         <div className="grid g3">
           <Field label="Trimestre"><Select value={v.trimestre} onChange={(e) => setV({ ...v, trimestre: Number(e.target.value) })}>{Object.entries(TRIMESTRES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           <Field label="Date"><Input type="date" value={v.date_eval} onChange={(e) => setV({ ...v, date_eval: e.target.value })} /></Field>
-          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={!cat && m ? String(m.bareme) : "10"} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
+          <Field label="Noté sur"><Input type="number" min="1" value={v.bareme || ""} placeholder={m ? String(m.bareme) : ""} onChange={(e) => setV({ ...v, bareme: e.target.value })} /></Field>
         </div>
         <Field label="Intitulé" hint="Facultatif"><Input value={v.libelle || ""} onChange={(e) => setV({ ...v, libelle: e.target.value })} placeholder="Dictée n°2, problèmes…" /></Field>
         <p className="xs muted">Sur le bulletin, seule la composition compte (à défaut, la moyenne des devoirs). Moyenne = total des points ÷ total des « sur » × {classe.bareme || 10}.</p>
