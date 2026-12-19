@@ -52,7 +52,27 @@ export const nb = (x) => (x ? x.f + x.g : 0);
 
 // Format des valeurs dans le fichier. « mots » : les listes déroulantes du modèle (Homme / Femme, Passant / Redoublant),
 // celles que le modèle accepte dans ses cellules. « codes » : les codes notés en en-tête (H / F, 60 / 70).
-export const FORMATS = { mots: "Comme les listes du modèle (Homme, Femme, Passant, Redoublant)", codes: "En codes (H, F, 60, 70)" };
+export const FORMATS = { mots: "En mots : Homme / Femme, Passant / Redoublant (conseillé)", codes: "En codes : H / F, 60 / 70" };
+
+// Fiche école : fichier à garder ou à recopier dans PLANETE (Etablissement, « Éditer la fiche »).
+export async function fichierFiche({ ecole, fiche }) {
+  const { default: ExcelJS } = await import("exceljs");
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Fiche école");
+  ws.getColumn(1).width = 46; ws.getColumn(2).width = 40;
+  ws.getCell("A1").value = ecole; ws.getCell("A1").font = { bold: true, size: 14, color: { argb: "FF25476A" } };
+  ws.getCell("A2").value = "Fiche établissement PLANETE";
+  let r = 4;
+  const titre = (t) => { const c = ws.getCell(r, 1); c.value = t; c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF25476A" } }; ws.getCell(r, 2).fill = c.fill; r++; };
+  const ligne = (l, v) => { ws.getCell(r, 1).value = l; ws.getCell(r, 2).value = v == null || v === "" ? "Non renseigné" : v; if (v == null || v === "") ws.getCell(r, 2).font = { color: { argb: "FFE0673F" }, bold: true }; r++; };
+  titre("Identification");
+  for (const [k, l, type] of FICHE.identification) ligne(l, type === "statut" ? ({ public: "Public", prive: "Privé" })[fiche[k]] : fiche[k]);
+  r++; titre("Infrastructures et équipements");
+  for (const [k, l] of FICHE.infrastructures) ligne(l, fiche[k] == null ? null : ouiNon(fiche[k]));
+  r++; titre("Gouvernance");
+  for (const [k, l] of FICHE.gouvernance) ligne(l, fiche[k] == null ? null : ouiNon(fiche[k]));
+  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
 const valeurSexe = (s, format) => (s === "F" ? (format === "codes" ? "F" : "Femme") : s === "M" ? (format === "codes" ? "H" : "Homme") : "");
 const valeurStatut = (st, format) => (format === "codes" ? st : STATUTS[st] || "");
 const PREMIERE_LIGNE = 8;
@@ -121,7 +141,9 @@ export async function zipClasses({ classes, eleves, codeEcole, nomEcole, nom, fo
 }
 
 // Ce qui manque à un élève pour l'import (colonnes obligatoires du modèle).
-export const manques = (e) => [
+// Ce qui manque à un élève pour la feuille d'import (liste calculée par le serveur quand elle est fournie).
+export const MANQUES = { date: "date de naissance", date_fausse: "date à corriger", lieu: "lieu de naissance", sexe: "sexe", extrait: "extrait de naissance", niveau: "niveau de la classe" };
+export const manques = (e) => Array.isArray(e.manque) ? e.manque.map((k) => MANQUES[k] || k) : [
   !e.date_naissance && "date de naissance", e.controle_date === "invalide" && "date à corriger", !e.lieu_naissance && "lieu de naissance",
   !e.sexe && "sexe", e.extrait_naissance == null && "extrait", !e.niveau && "niveau",
 ].filter(Boolean);

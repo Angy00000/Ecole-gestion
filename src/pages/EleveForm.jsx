@@ -236,7 +236,7 @@ export default function EleveForm({ eleve, classeActuelle, onClose, onSaved }) {
 
         <Sec icon={Landmark} tone="gold" title="PLANETE" sub="Informations demandées par la plateforme de l'État. Le statut passant / redoublant est calculé tout seul.">
           <div className="grid g4">
-            <Field label="Extrait de naissance">
+            <Field label="Extrait de naissance" required hint={v.extrait_naissance == null ? <span style={{ color: "var(--coral)", fontWeight: 700 }}>Obligatoire pour PLANETE : Oui ou Non</span> : undefined}>
               <div className="seg full" role="radiogroup">
                 <button type="button" className={v.extrait_naissance === true ? "on" : ""} onClick={() => setV({ ...v, extrait_naissance: v.extrait_naissance === true ? null : true })}>Oui</button>
                 <button type="button" className={v.extrait_naissance === false ? "on" : ""} onClick={() => setV({ ...v, extrait_naissance: v.extrait_naissance === false ? null : false })}>Non</button>

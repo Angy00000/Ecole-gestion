@@ -67,17 +67,21 @@ export default function Dashboard() {
       <MiseEnRoute />
       {pl.data?.totaux && (() => {
         const t = pl.data.totaux, sans = t.sans_extrait.f + t.sans_extrait.g, dates = t.dates_invalides + t.sans_date;
-        if (!sans && !dates && !t.extrait_inconnu && pl.data.code_ecole) return null;
+        const points = [
+          !pl.data.code_ecole && "code école PLANETE à saisir",
+          t.incomplets > 0 && `${t.incomplets} élève${t.incomplets > 1 ? "s" : ""} à compléter`,
+          dates > 0 && `${dates} date${dates > 1 ? "s" : ""} de naissance à corriger`,
+          t.sans_lieu > 0 && `${t.sans_lieu} lieu${t.sans_lieu > 1 ? "x" : ""} de naissance manquant${t.sans_lieu > 1 ? "s" : ""}`,
+          t.extrait_inconnu > 0 && `${t.extrait_inconnu} extrait${t.extrait_inconnu > 1 ? "s" : ""} non renseigné${t.extrait_inconnu > 1 ? "s" : ""}`,
+          sans > 0 && `${sans} élève${sans > 1 ? "s" : ""} sans acte de naissance`,
+          pl.data.remplie && pl.data.remplie.pct < 100 && `fiche école remplie à ${pl.data.remplie.pct} %`,
+        ].filter(Boolean);
+        if (!points.length) return null;
         return (
-          <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
-            <AlertTriangle size={18} />
-            <span style={{ flex: 1 }}><strong>PLANETE : </strong>{[
-              sans && `${sans} élève${sans > 1 ? "s" : ""} sans acte de naissance`,
-              dates && `${dates} date${dates > 1 ? "s" : ""} de naissance à corriger`,
-              t.extrait_inconnu && `extrait non renseigné pour ${t.extrait_inconnu} élève${t.extrait_inconnu > 1 ? "s" : ""}`,
-              !pl.data.code_ecole && "code école PLANETE à saisir",
-            ].filter(Boolean).join(" · ")}.</span>
-            <Link className="btn sm" to="/planete">Voir</Link>
+          <div className="alert c12" style={{ margin: 0, alignItems: "center", border: "2px solid var(--coral)", fontSize: 14 }}>
+            <AlertTriangle size={22} />
+            <span style={{ flex: 1 }}><strong>PLANETE, à compléter avant l'import : </strong>{points.join(" · ")}.</span>
+            <Link className="btn sm primary" to="/planete">Compléter</Link>
           </div>
         );
       })()}

@@ -13,7 +13,7 @@ const sigle = (n) => {
 };
 import {
   NIVEAUX, ELEMENTAIRE, CYCLES_PLANETE, STATUTS, MOTIFS, NATIONALITES, LANGUES, ORPHELIN, HANDICAPS, TYPES_CLASSE, FICHE, FORMATS,
-  ouiNon, nb, fichierClasse, zipClasses, nomFichier, telecharger, manques, fichierPersonnel, nomFichierPersonnel,
+  ouiNon, nb, fichierClasse, zipClasses, nomFichier, telecharger, manques, fichierPersonnel, nomFichierPersonnel, fichierFiche,
 } from "../lib/planete";
 
 const FG = ({ x }) => <span className="nw">{nb(x)}<span className="xs muted"> ({x?.f || 0} F · {x?.g || 0} G)</span></span>;
@@ -34,6 +34,51 @@ function OuiNon({ value, onChange, disabled }) {
     <div className="seg" role="radiogroup">
       <button type="button" disabled={disabled} className={value === true ? "on" : ""} onClick={() => onChange(value === true ? null : true)}>Oui</button>
       <button type="button" disabled={disabled} className={value === false ? "on" : ""} onClick={() => onChange(value === false ? null : false)}>Non</button>
+    </div>
+  );
+}
+
+// Ce qui manque pour PLANETE, mis en avant en rouge, avec le chemin pour le compléter.
+const ROUGE = "var(--coral)";
+function Bilan({ data, onOnglet }) {
+  const s = useSession();
+  const t = data.totaux;
+  const total = nb(t.effectif);
+  const complets = total - (t.incomplets || 0);
+  const pct = total ? Math.round((complets / total) * 100) : 0;
+  const ficheManque = data.remplie.total - data.remplie.faits;
+  const lignes = [
+    !data.fiche?.code_ecole && { n: null, texte: "Code école PLANETE à saisir (il est écrit en haut du fichier d'import)", onglet: "fiche", bouton: "Saisir le code", droit: "etablissement.ecrire" },
+    t.sans_niveau > 0 && { n: t.sans_niveau, texte: `classe${t.sans_niveau > 1 ? "s" : ""} sans niveau PLANETE`, ancre: "classes", bouton: "Choisir le niveau" },
+    t.dates_invalides + t.sans_date > 0 && { n: t.dates_invalides + t.sans_date, texte: `date${t.dates_invalides + t.sans_date > 1 ? "s" : ""} de naissance manquante${t.dates_invalides + t.sans_date > 1 ? "s" : ""} ou fausse${t.dates_invalides + t.sans_date > 1 ? "s" : ""}`, onglet: "eleves" },
+    t.sans_lieu > 0 && { n: t.sans_lieu, texte: `lieu${t.sans_lieu > 1 ? "x" : ""} de naissance manquant${t.sans_lieu > 1 ? "s" : ""}`, onglet: "eleves" },
+    t.extrait_inconnu > 0 && { n: t.extrait_inconnu, texte: `extrait${t.extrait_inconnu > 1 ? "s" : ""} de naissance non renseigné${t.extrait_inconnu > 1 ? "s" : ""} (Oui ou Non)`, onglet: "eleves" },
+    t.sans_sexe > 0 && { n: t.sans_sexe, texte: `sexe${t.sans_sexe > 1 ? "s" : ""} non renseigné${t.sans_sexe > 1 ? "s" : ""}`, onglet: "eleves" },
+    ficheManque > 0 && { n: ficheManque, texte: `information${ficheManque > 1 ? "s" : ""} de la fiche école à remplir`, onglet: "fiche", grave: false },
+  ].filter(Boolean);
+  const pret = !lignes.some((l) => l.grave !== false) && total > 0;
+  return (
+    <div className="card" style={{ border: `2px solid ${pret ? "var(--green)" : ROUGE}`, overflow: "hidden" }}>
+      <div style={{ padding: "14px 18px", background: pret ? "var(--green-50)" : "var(--coral-50)", display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        {pret ? <CheckCircle2 size={26} color="var(--green)" /> : <AlertTriangle size={26} color={ROUGE} />}
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <div style={{ fontSize: 18, fontWeight: 800, color: pret ? "var(--green)" : ROUGE }}>{pret ? "Prêt pour PLANETE" : "À compléter avant l'import dans PLANETE"}</div>
+          <div className="small">{complets} élève{complets > 1 ? "s" : ""} complet{complets > 1 ? "s" : ""} sur {total} · {t.classes_pretes || 0} classe{t.classes_pretes > 1 ? "s" : ""} prête{t.classes_pretes > 1 ? "s" : ""} pour l'export sur {t.classes_avec_eleves || 0}</div>
+        </div>
+        <div style={{ fontSize: 30, fontWeight: 800, color: pret ? "var(--green)" : ROUGE }}>{pct} %</div>
+      </div>
+      <div className="progress" style={{ borderRadius: 0, height: 8 }}><i style={{ width: `${pct}%`, background: pret ? undefined : "linear-gradient(90deg, var(--coral), var(--gold))" }} /></div>
+      {lignes.length > 0 && <div className="card-body" style={{ display: "grid", gap: 8 }}>
+        {lignes.map((l, i) => (
+          <div key={i} className="row" style={{ gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ minWidth: 44, textAlign: "center", padding: "3px 8px", borderRadius: 8, fontWeight: 800, background: l.grave === false ? "var(--gold-50)" : ROUGE, color: l.grave === false ? "var(--gold-ink)" : "#fff" }}>{l.n ?? "!"}</span>
+            <span style={{ flex: 1, fontWeight: 600 }}>{l.texte}</span>
+            {(!l.droit || s.peut(l.droit)) && (l.onglet ? <button className="btn sm" onClick={() => onOnglet(l.onglet)}>{l.bouton || "Compléter"}</button>
+              : <a className="btn sm" href={`#${l.ancre}`}>{l.bouton}</a>)}
+          </div>
+        ))}
+        <p className="xs muted" style={{ margin: "4px 0 0" }}>Obligatoire pour la feuille d'import PLANETE : prénom, nom, date et lieu de naissance, sexe, extrait (Oui ou Non), niveau et statut. Le statut passant ou redoublant est calculé tout seul.</p>
+      </div>}
     </div>
   );
 }
@@ -60,20 +105,20 @@ function Apercu({ data, onOnglet }) {
   ));
   return (
     <div className="stack" style={{ gap: 16 }}>
-      {!data.fiche?.code_ecole && <div className="alert" style={{ alignItems: "center" }}><AlertTriangle size={18} /><span style={{ flex: 1 }}>Le code école PLANETE n'est pas encore saisi : il est écrit en haut du fichier d'import.</span>{s.peut("etablissement.ecrire") && <button className="btn sm" onClick={() => onOnglet("fiche")}>Saisir le code</button>}</div>}
+      <Bilan data={data} onOnglet={onOnglet} />
       <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
         <Kpi label="Élèves" value={nb(t.effectif)} sub={`${t.effectif.f} filles · ${t.effectif.g} garçons`} />
         <Kpi label="Redoublants" value={nb(t.redoublants)} sub={`${t.redoublants.f} filles · ${t.redoublants.g} garçons`} />
-        <Kpi tone="coral" label="Sans acte de naissance" value={nb(t.sans_extrait)} sub={`${t.sans_extrait.f} filles · ${t.sans_extrait.g} garçons`} />
-        <Kpi tone={t.extrait_inconnu ? "gold" : undefined} label="Extrait non renseigné" value={t.extrait_inconnu} sub="à demander aux parents" />
+        <Kpi tone={nb(t.sans_extrait) ? "coral" : undefined} label="Sans acte de naissance" value={nb(t.sans_extrait)} sub={`${t.sans_extrait.f} filles · ${t.sans_extrait.g} garçons`} />
+        <Kpi tone={t.extrait_inconnu ? "coral" : undefined} label="Extrait non renseigné" value={t.extrait_inconnu} sub="à demander aux parents" />
         <Kpi tone={t.dates_invalides + t.sans_date ? "coral" : undefined} label="Dates de naissance à corriger" value={t.dates_invalides + t.sans_date} sub={`${t.dates_invalides} invalides · ${t.sans_date} manquantes`} />
         <Kpi tone={data.remplie.pct < 100 ? "gold" : "green"} label="Fiche école" value={`${data.remplie.pct} %`} sub={`${data.remplie.faits} / ${data.remplie.total} informations`} />
       </div>
 
-      <div className="card">
+      <div className="card" id="classes">
         <div className="card-head"><h3>Effectifs par classe</h3>{peutClasses && changes > 0 && <button className="btn sm primary" onClick={enregistrerNiveaux}><Save size={15} />Enregistrer les niveaux</button>}</div>
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Classe</th><th>Niveau PLANETE</th><th>Type</th><th>Effectif</th><th>Redoublants</th><th>Sans extrait</th><th>Non renseigné</th><th>Dates à corriger</th></tr></thead>
+          <thead><tr><th>Classe</th><th>Niveau PLANETE</th><th>Type</th><th>Effectif</th><th>Redoublants</th><th>Sans extrait</th><th>Non renseigné</th><th>Dates à corriger</th><th>Export</th></tr></thead>
           <tbody>{data.classes.map((c) => {
             const v = niv[c.id] || {};
             return (
@@ -91,7 +136,9 @@ function Apercu({ data, onOnglet }) {
                     <option value="">—</option>{Object.entries(TYPES_CLASSE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                   </Select>) : (TYPES_CLASSE[c.type_classe] || "—")}</td>
                 <td><FG x={c.effectif} /></td><td><FG x={c.redoublants} /></td><td><FG x={c.sans_extrait} /></td>
-                <td>{c.extrait_inconnu || "—"}</td><td>{c.dates_invalides + c.sans_date ? <span className="badge coral">{c.dates_invalides + c.sans_date}</span> : "—"}</td>
+                <td>{c.extrait_inconnu ? <span className="badge coral">{c.extrait_inconnu}</span> : "—"}</td><td>{c.dates_invalides + c.sans_date ? <span className="badge coral">{c.dates_invalides + c.sans_date}</span> : "—"}</td>
+                <td>{nb(c.effectif) === 0 ? "—" : c.pret ? <span className="badge green">Prête</span>
+                  : <Link className="badge coral" to={`/planete?onglet=eleves&classe=${c.id}${data.cycle ? `&cycle=${data.cycle}` : ""}`}>{c.niveau ? `${c.incomplets} à compléter` : "Niveau à choisir"}</Link>}</td>
               </tr>
             );
           })}</tbody>
@@ -118,6 +165,7 @@ function Completer({ classes }) {
   const q = useQuery({ queryKey: ["planete", "eleves", classeId], queryFn: () => api.get("/planete/eleves", { classe_id: classeId }), enabled: !!classeId });
   const [mod, setMod] = useState({});
   const [plus, setPlus] = useState(false);
+  const [seulement, setSeulement] = useState(true);
   const [busy, setBusy] = useState(false);
   useEffect(() => { setMod({}); }, [classeId]);
   const peut = s.peut("eleves.ecrire");
@@ -135,12 +183,25 @@ function Completer({ classes }) {
   };
   const tousOui = () => (q.data?.eleves || []).forEach((e) => { if (val(e, "extrait_naissance") == null) set(e, "extrait_naissance", true); });
   const choisir = (id) => { setClasseId(id); setParams((p) => { const x = new URLSearchParams(p); x.set("classe", id); return x; }, { replace: true }); };
-  const eleves = q.data?.eleves || [];
+  const tous = q.data?.eleves || [];
+  const aCompleter = tous.filter((e) => e.manque?.length).length;
+  // Élèves incomplets en tête ; « seulement ceux à compléter » tant qu'il en reste (les lignes modifiées restent affichées).
+  const eleves = [...tous].sort((a, b) => (b.manque?.length ? 1 : 0) - (a.manque?.length ? 1 : 0))
+    .filter((e) => !seulement || !aCompleter || e.manque?.length || mod[e.id]);
+  const manque = (e, k) => !mod[e.id] && e.manque?.includes(k);
+  const rouge = (oui) => (oui ? { outline: `2px solid ${ROUGE}`, outlineOffset: -2, borderRadius: 8, background: "var(--coral-50)" } : undefined);
+  const Req = () => <span style={{ color: ROUGE, fontWeight: 800 }}> *</span>;
   return (
     <div className="card">
+      {aCompleter > 0 ? (
+        <div style={{ padding: "12px 18px", background: "var(--coral-50)", color: ROUGE, fontWeight: 700, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          <AlertTriangle size={18} /><span style={{ flex: 1 }}>{aCompleter} élève{aCompleter > 1 ? "s" : ""} sur {tous.length} à compléter dans cette classe. Les cases encadrées en rouge sont obligatoires pour PLANETE.</span>
+          <label className="check small" style={{ color: "var(--ink)" }}><input type="checkbox" checked={seulement} onChange={(e) => setSeulement(e.target.checked)} />Seulement les élèves à compléter</label>
+        </div>
+      ) : tous.length > 0 && <div style={{ padding: "12px 18px", background: "var(--green-50)", color: "var(--green)", fontWeight: 700, display: "flex", gap: 10, alignItems: "center" }}><CheckCircle2 size={18} />Classe complète : prête pour l'export PLANETE.</div>}
       <div className="card-head" style={{ flexWrap: "wrap", gap: 10 }}>
         <Select value={classeId} onChange={(e) => choisir(e.target.value)} style={{ maxWidth: 260 }}>
-          {classes.map((c) => <option key={c.id} value={c.id}>{c.nom} — {nb(c.effectif)} élève{nb(c.effectif) > 1 ? "s" : ""}</option>)}
+          {classes.map((c) => <option key={c.id} value={c.id}>{c.nom} — {nb(c.effectif)} élève{nb(c.effectif) > 1 ? "s" : ""}{c.incomplets ? ` · ${c.incomplets} à compléter` : c.pret ? " · prête" : ""}</option>)}
         </Select>
         <label className="check small"><input type="checkbox" checked={plus} onChange={(e) => setPlus(e.target.checked)} />Plus d'informations (nationalité, langue, orphelin, handicap)</label>
         <div className="row" style={{ gap: 8, marginLeft: "auto" }}>
@@ -150,21 +211,22 @@ function Completer({ classes }) {
       </div>
       {q.isLoading ? <Spinner /> : q.error ? <div className="card-body"><ErrorBox error={q.error} /></div> : !eleves.length ? <Empty icon={Users} title="Aucun élève dans cette classe" /> : (
         <div className="table-wrap"><table className="table">
-          <thead><tr><th>Élève</th><th>Sexe</th><th>Date de naissance</th><th>Lieu de naissance</th><th>Extrait</th><th>Statut</th><th>Motif d'entrée</th>{plus && <><th>Nationalité</th><th>Langue</th><th>Orphelin</th><th>Handicap</th></>}</tr></thead>
+          <thead><tr><th>Élève</th><th>Sexe<Req /></th><th>Date de naissance<Req /></th><th>Lieu de naissance<Req /></th><th>Extrait<Req /></th><th>Statut<Req /></th><th>Motif d'entrée</th>{plus && <><th>Nationalité</th><th>Langue</th><th>Orphelin</th><th>Handicap</th></>}</tr></thead>
           <tbody>{eleves.map((e) => {
             const dn = val(e, "date_naissance");
             const ctl = mod[e.id]?.date_naissance !== undefined ? null : e.controle_date;
             const st = val(e, "statut_planete");
             return (
               <tr key={e.id} style={mod[e.id] ? { background: "var(--surface-2, rgba(0,0,0,.03))" } : undefined}>
-                <td><Link to={`/eleves/${e.id}`}><strong>{e.prenom} {e.nom}</strong></Link><div className="xs muted">{e.matricule}</div></td>
-                <td>{peut ? <Select value={val(e, "sexe") || ""} onChange={(x) => set(e, "sexe", x.target.value || null)} style={{ minWidth: 80 }}><option value="">—</option><option value="F">Fille</option><option value="M">Garçon</option></Select> : e.sexe === "F" ? "Fille" : e.sexe === "M" ? "Garçon" : "—"}</td>
-                <td>{peut ? <Input type="date" value={dn ? String(dn).slice(0, 10) : ""} onChange={(x) => set(e, "date_naissance", x.target.value || null)} /> : date(dn)}
-                  {ctl === "invalide" && <div className="xs" style={{ color: "var(--coral)" }}>Date invalide</div>}
+                <td><Link to={`/eleves/${e.id}`}><strong>{e.prenom} {e.nom}</strong></Link><div className="xs muted">{e.matricule}</div>
+                  {!mod[e.id] && e.manque?.length > 0 && <div className="xs" style={{ color: ROUGE, fontWeight: 700 }}>Manque : {manques(e).join(", ")}</div>}</td>
+                <td style={rouge(manque(e, "sexe"))}>{peut ? <Select value={val(e, "sexe") || ""} onChange={(x) => set(e, "sexe", x.target.value || null)} style={{ minWidth: 80 }}><option value="">—</option><option value="F">Fille</option><option value="M">Garçon</option></Select> : e.sexe === "F" ? "Fille" : e.sexe === "M" ? "Garçon" : "—"}</td>
+                <td style={rouge(manque(e, "date") || manque(e, "date_fausse"))}>{peut ? <Input type="date" value={dn ? String(dn).slice(0, 10) : ""} onChange={(x) => set(e, "date_naissance", x.target.value || null)} /> : date(dn)}
+                  {ctl === "invalide" && <div className="xs" style={{ color: ROUGE, fontWeight: 700 }}>Date fausse : {e.age != null && e.age < 2 ? "moins de 2 ans" : e.age != null && e.age > 20 ? "plus de 20 ans" : "à corriger"}</div>}
                   {ctl === "a_verifier" && <div className="xs" style={{ color: "var(--gold)" }}>Âge inhabituel ({e.age} ans)</div>}
-                  {ctl === "manquante" && <div className="xs" style={{ color: "var(--coral)" }}>Manquante</div>}</td>
-                <td>{peut ? <Input value={val(e, "lieu_naissance") || ""} onChange={(x) => set(e, "lieu_naissance", x.target.value)} placeholder="Ville" /> : e.lieu_naissance || "—"}</td>
-                <td><OuiNon value={val(e, "extrait_naissance")} disabled={!peut} onChange={(v) => set(e, "extrait_naissance", v)} /></td>
+                  {ctl === "manquante" && <div className="xs" style={{ color: ROUGE, fontWeight: 700 }}>Manquante</div>}</td>
+                <td style={rouge(manque(e, "lieu"))}>{peut ? <Input value={val(e, "lieu_naissance") || ""} onChange={(x) => set(e, "lieu_naissance", x.target.value)} placeholder="Ville" /> : e.lieu_naissance || "—"}</td>
+                <td style={rouge(manque(e, "extrait"))}><OuiNon value={val(e, "extrait_naissance")} disabled={!peut} onChange={(v) => set(e, "extrait_naissance", v)} /></td>
                 <td><Select value={st ?? ""} disabled={!peut} onChange={(x) => set(e, "statut_planete", x.target.value ? Number(x.target.value) : null)}>
                   <option value="">{e.statut_planete ? "Automatique" : `Auto : ${STATUTS[e.statut]}`}</option>
                   <option value="60">Passant</option><option value="70">Redoublant</option>
@@ -186,6 +248,8 @@ function Completer({ classes }) {
   );
 }
 
+const FICHE_OBLIGATOIRE = ["code_ecole", "statut_ecole", "ia", "ief", "departement", "commune", "annee_creation", ...FICHE.infrastructures.map((c) => c[0]), ...FICHE.gouvernance.map((c) => c[0])];
+
 // ── Fiche établissement (à recopier dans PLANETE → Etablissement → Éditer la fiche) ──
 function Fiche({ data }) {
   const s = useSession();
@@ -205,21 +269,28 @@ function Fiche({ data }) {
     } catch (e) { toast(e.message, "error"); }
     setBusy(false);
   };
-  const bloc = (titre, liste) => (
-    <div className="card"><div className="card-head"><h3>{titre}</h3></div>
-      <div className="card-body">{liste.map(([k, l]) => (
-        <div key={k} className="row" style={{ justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--line, rgba(0,0,0,.06))", gap: 12 }}>
-          <span>{l}</span>{peut ? <OuiNon value={v[k] ?? null} onChange={(x) => set(k, x)} /> : <span className="badge">{ouiNon(v[k])}</span>}
-        </div>))}</div></div>
-  );
+  const vide = (k) => v[k] === undefined || v[k] === null || v[k] === "";
+  const manquants = FICHE_OBLIGATOIRE.filter(vide).length;
+  const bloc = (titre, liste) => {
+    const n = liste.filter(([k]) => FICHE_OBLIGATOIRE.includes(k) && vide(k)).length;
+    return (
+      <div className="card" style={n ? { borderColor: ROUGE } : undefined}><div className="card-head"><h3>{titre}</h3>{n > 0 && <span className="badge coral" style={{ fontWeight: 800 }}>{n} à renseigner</span>}</div>
+        <div className="card-body">{liste.map(([k, l]) => (
+          <div key={k} className="row" style={{ justifyContent: "space-between", padding: "8px 0", borderBottom: "1px solid var(--line, rgba(0,0,0,.06))", gap: 12, ...(vide(k) ? { background: "var(--coral-50)", margin: "0 -8px", padding: "8px" } : {}) }}>
+            <span style={vide(k) ? { color: ROUGE, fontWeight: 700 } : undefined}>{l}{vide(k) && " · à renseigner"}</span>{peut ? <OuiNon value={v[k] ?? null} onChange={(x) => set(k, x)} /> : <span className="badge">{ouiNon(v[k])}</span>}
+          </div>))}</div></div>
+    );
+  };
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {manquants > 0 ? <div className="alert" style={{ alignItems: "center", fontSize: 15 }}><AlertTriangle size={20} /><span style={{ flex: 1 }}>{manquants} information{manquants > 1 ? "s" : ""} obligatoire{manquants > 1 ? "s" : ""} de la fiche PLANETE {manquants > 1 ? "restent" : "reste"} à remplir. Elles sont marquées en rouge ci-dessous.</span></div>
+        : <div className="alert info" style={{ alignItems: "center" }}><CheckCircle2 size={18} /><span>Fiche école complète pour PLANETE.</span></div>}
       <div className="alert info" style={{ display: "block" }}>Ces informations sont celles de l'écran « Etablissement » de PLANETE. Une fois remplies ici, il suffit de les recopier dans PLANETE (bouton « Éditer la fiche »).</div>
       <div className="card"><div className="card-head"><h3>Identification</h3></div>
         <div className="card-body"><div className="grid g3">
           <Field label="École"><Input value={data.ecole?.nom || ""} disabled /></Field>
           {FICHE.identification.map(([k, l, type, aide]) => (
-            <Field key={k} label={l} hint={aide}>
+            <Field key={k} label={l} required={FICHE_OBLIGATOIRE.includes(k)} hint={FICHE_OBLIGATOIRE.includes(k) && vide(k) ? <span style={{ color: ROUGE, fontWeight: 700 }}>À remplir{aide ? ` · ${aide}` : ""}</span> : aide}>
               {type === "statut" ? (
                 <Select value={v[k] || ""} disabled={!peut} onChange={(e) => set(k, e.target.value || null)}><option value="">—</option><option value="public">Public</option><option value="prive">Privé</option></Select>
               ) : <Input value={v[k] ?? ""} disabled={!peut} inputMode={type === "nombre" ? "decimal" : undefined} onChange={(e) => set(k, e.target.value)} />}
@@ -236,6 +307,12 @@ function Fiche({ data }) {
 }
 
 // ── Personnel : ce que PLANETE compte ─────────────────────────────────────
+const AIDE_PERSONNEL = {
+  sexe: "Homme ou femme.",
+  corps: "Catégorie officielle de l'agent dans l'administration, par exemple instituteur ou instituteur adjoint. Dans le privé, le diplôme ou le statut équivalent.",
+  "titulaire ou contractuel": "Titulaire : poste permanent. Contractuel : sous contrat à durée limitée.",
+  "date de naissance": "Pour l'âge et la pyramide des âges de PLANETE.",
+};
 function Personnel({ p }) {
   if (!p) return <div className="card"><div className="card-body">Vous n'avez pas accès au personnel.</div></div>;
   const c = p.categories;
@@ -247,13 +324,23 @@ function Personnel({ p }) {
         <Kpi label="Personnel de service" value={c.service.h + c.service.f} sub={`${c.service.h} hommes · ${c.service.f} femmes`} />
         <Kpi label="Enseignants titulaires" value={p.titulaires} sub={`${p.contractuels} contractuels`} />
       </div>
-      <div className="card">
-        <div className="card-head"><h3>Fiches à compléter pour PLANETE</h3><span className="badge">{p.a_completer.length}</span></div>
-        {!p.a_completer.length ? <div className="card-body"><CheckCircle2 size={16} /> Tout le personnel a son corps, son statut et son sexe.</div> : (
+      <div className="card" style={{ border: `2px solid ${p.a_completer.length ? ROUGE : "var(--green)"}` }}>
+        <div className="card-head" style={{ background: p.a_completer.length ? "var(--coral-50)" : "var(--green-50)" }}>
+          <h3 style={{ color: p.a_completer.length ? ROUGE : "var(--green)" }}>{p.a_completer.length ? `${p.a_completer.length} fiche${p.a_completer.length > 1 ? "s" : ""} du personnel à compléter pour PLANETE` : "Fiches du personnel complètes pour PLANETE"}</h3>
+          <Link className="btn sm primary" to="/personnel">Ouvrir le personnel</Link>
+        </div>
+        {p.a_completer.length > 0 && <>
           <div className="table-wrap"><table className="table"><thead><tr><th>Nom</th><th>Catégorie</th><th>À compléter</th></tr></thead>
-            <tbody>{p.a_completer.map((x) => <tr key={x.id}><td><strong>{x.prenom} {x.nom}</strong></td><td>{x.categorie}</td><td>{x.manque.join(", ")}</td></tr>)}</tbody></table></div>
-        )}
-        <div className="card-body"><Link className="btn sm" to="/personnel">Ouvrir le personnel</Link><span className="small muted" style={{ marginLeft: 10 }}>Le corps et « titulaire ou contractuel » sont dans la fiche de chaque personne.</span></div>
+            <tbody>{p.a_completer.map((x) => <tr key={x.id}><td><strong>{x.prenom} {x.nom}</strong></td><td>{x.categorie}</td>
+              <td><div className="row" style={{ gap: 6, flexWrap: "wrap" }}>{x.manque.map((m) => <span key={m} className="badge coral" style={{ fontWeight: 700 }}>{m}</span>)}</div></td></tr>)}</tbody></table></div>
+          <div className="card-body" style={{ display: "grid", gap: 6 }}>
+            <strong className="small">Ce que chaque information veut dire</strong>
+            {Object.entries(AIDE_PERSONNEL).filter(([k]) => p.a_completer.some((x) => x.manque.includes(k))).map(([k, t]) => (
+              <div key={k} className="small"><span className="badge coral" style={{ marginRight: 8 }}>{k}</span>{t}</div>
+            ))}
+            <span className="xs muted">Tout se remplit dans la fiche de chaque personne (Personnel, puis Modifier).</span>
+          </div>
+        </>}
       </div>
       <ExportPersonnel />
     </div>
@@ -285,6 +372,22 @@ function ExportPersonnel() {
 }
 
 // ── Export au format d'import PLANETE ─────────────────────────────────────
+// Fiche école en Excel, à garder ou à recopier dans PLANETE.
+function ExportFiche({ data }) {
+  const toast = useToast();
+  const manque = data.remplie.total - data.remplie.faits;
+  const go = async () => {
+    try { telecharger(await fichierFiche({ ecole: data.fiche?.nom_planete || data.ecole?.nom || "", fiche: data.fiche || {} }), `Fiche_ecole_${(data.fiche?.code_ecole || "PLANETE")}.xlsx`); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Fiche école</h3><button className="btn sm primary" onClick={go}><Download size={15} />Télécharger</button></div>
+      <div className="card-body small">{manque > 0 ? <span style={{ color: ROUGE, fontWeight: 700 }}>{manque} information{manque > 1 ? "s" : ""} encore vide{manque > 1 ? "s" : ""} : elles apparaissent en rouge dans le fichier.</span> : "Fiche complète."} PLANETE ne prend pas de fichier pour la fiche : elle sert à recopier les réponses dans « Etablissement », bouton « Éditer la fiche ».</div>
+    </div>
+  );
+}
+
 function Export({ data, cycle }) {
   const s = useSession();
   const toast = useToast();
@@ -310,16 +413,23 @@ function Export({ data, cycle }) {
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
-      {!code && <div className="alert"><AlertTriangle size={18} />Le code école PLANETE est vide : saisissez-le dans « Fiche école » pour qu'il soit écrit dans les fichiers.</div>}
+      {!code && <div className="alert" style={{ fontSize: 15 }}><AlertTriangle size={20} />Le code école PLANETE est vide : saisissez-le dans « Fiche école » pour qu'il soit écrit dans les fichiers.</div>}
+      {(() => {
+        const avec = classes.filter((c) => nb(c.effectif) > 0), pretes = avec.filter((c) => c.pret).length;
+        return avec.length > 0 && (pretes < avec.length
+          ? <div className="alert" style={{ fontSize: 15, alignItems: "center" }}><AlertTriangle size={20} /><span style={{ flex: 1 }}>{pretes} classe{pretes > 1 ? "s" : ""} prête{pretes > 1 ? "s" : ""} sur {avec.length}. Les autres partiront avec des cases vides que PLANETE peut refuser : complétez-les d'abord.</span></div>
+          : <div className="alert info" style={{ alignItems: "center" }}><CheckCircle2 size={18} /><span>Toutes les classes sont prêtes pour l'import dans PLANETE.</span></div>);
+      })()}
       <div className="card"><div className="card-body">
         <div className="grid g2">
-          <Field label="Valeurs dans le fichier" hint="Le modèle PLANETE propose Homme / Femme et Passant / Redoublant dans ses listes ; ses en-têtes parlent de H / F et 60 / 70. Si PLANETE refuse un fichier, essayez l'autre format.">
+          <Field label="Comment écrire le sexe et le statut dans le fichier" hint="Le modèle PLANETE accepte les mots de ses listes déroulantes (Homme, Femme, Passant, Redoublant). Gardez ce choix ; prenez les codes seulement si PLANETE refuse le fichier.">
             <Select value={format} onChange={(e) => setFormat(e.target.value)}>{Object.entries(FORMATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
           </Field>
           <Field label="Classes">{cycle === "prescolaire" ? "Préscolaire (PS, MS, GS)" : "Élémentaire (CI à CM2)"}<span className="small muted"> · changez avec le choix en haut de la page</span></Field>
         </div>
         <p className="small muted" style={{ margin: "8px 0 0" }}>Un fichier par classe, au modèle officiel, nommé « {nom} ». PLANETE importe classe par classe et renomme le fichier lui-même.</p>
       </div></div>
+      <h3 style={{ margin: "4px 0 0" }}>1. Élèves, un fichier par classe ({cycle === "prescolaire" ? "préscolaire" : "élémentaire"})</h3>
       <div className="card">
         <div className="card-head"><h3>Fichiers par classe</h3><button className="btn sm primary" disabled={!classes.length || !!busy || q.isLoading} onClick={toutes}><Download size={15} />{busy === "zip" ? "Préparation…" : "Toutes les classes (ZIP)"}</button></div>
         {q.isLoading ? <Spinner /> : q.error ? <div className="card-body"><ErrorBox error={q.error} /></div> : !classes.length ? <Empty icon={FileSpreadsheet} title="Aucune classe avec un niveau PLANETE" >Choisissez le niveau de chaque classe dans « Vue d'ensemble ».</Empty> : (
@@ -330,7 +440,7 @@ function Export({ data, cycle }) {
               return (
                 <tr key={c.id}>
                   <td><strong>{c.nom}</strong></td><td>{c.niveau || <span className="badge coral">À choisir</span>}</td><td>{l.length}</td>
-                  <td>{inc ? <Link to={`/planete?onglet=eleves&classe=${c.id}`} className="badge gold">{inc} élève{inc > 1 ? "s" : ""} à compléter</Link> : <span className="badge green">Complet</span>}</td>
+                  <td>{inc ? <Link to={`/planete?onglet=eleves&classe=${c.id}&cycle=${cycle}`} className="badge coral" style={{ fontWeight: 800 }}>{inc} élève{inc > 1 ? "s" : ""} à compléter</Link> : <span className="badge green">Prête</span>}</td>
                   <td style={{ textAlign: "right" }}><button className="btn sm" disabled={!l.length || !!busy} onClick={() => une(c)}><Download size={14} />{busy === c.id ? "…" : "Télécharger"}</button></td>
                 </tr>
               );
@@ -338,6 +448,9 @@ function Export({ data, cycle }) {
         )}
       </div>
       {s.peut("eleves.ecrire") && <p className="small muted">Les colonnes vides du fichier (extrait, lieu de naissance…) se complètent dans « Compléter les élèves ».</p>}
+      {data.personnel && <><h3 style={{ margin: "8px 0 0" }}>2. Personnel (même fichier que l'export « Personnel » de PLANETE)</h3><ExportPersonnel /></>}
+      <h3 style={{ margin: "8px 0 0" }}>{data.personnel ? "3" : "2"}. Fiche école</h3>
+      <ExportFiche data={data} />
     </div>
   );
 }
@@ -374,7 +487,10 @@ export default function Planete() {
         <span className="badge"><Landmark size={14} /> Plateforme de l'État</span>
       </PageHead>
       <div className="tabs" role="tablist">
-        {ONGLETS.map(([k, l, I]) => <button key={k} role="tab" className={onglet === k ? "on" : ""} onClick={() => setOnglet(k)}><I size={16} />{l}</button>)}
+        {ONGLETS.map(([k, l, I]) => {
+          const n = !data ? 0 : k === "eleves" ? data.totaux?.incomplets : k === "fiche" ? data.remplie && data.remplie.total - data.remplie.faits : k === "personnel" ? data.personnel?.a_completer?.length : 0;
+          return <button key={k} role="tab" className={onglet === k ? "on" : ""} onClick={() => setOnglet(k)}><I size={16} />{l}{n > 0 && <span style={{ marginLeft: 6, minWidth: 20, padding: "0 6px", borderRadius: 10, background: ROUGE, color: "#fff", fontSize: 11, fontWeight: 800, lineHeight: "18px" }}>{n}</span>}</button>;
+        })}
       </div>
       {parCycle && <div className="seg" role="radiogroup" aria-label="Cycle" style={{ margin: "0 0 16px" }}>
         {Object.entries(CYCLES_PLANETE).map(([k, l]) => <button key={k} type="button" className={cycle === k ? "on" : ""} onClick={() => setCycle(k)}>{l}{data?.cycles ? ` · ${data.cycles[k]} élève${data.cycles[k] > 1 ? "s" : ""}` : ""}</button>)}

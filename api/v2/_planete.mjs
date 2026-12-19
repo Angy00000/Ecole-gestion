@@ -154,6 +154,13 @@ export const cycleClasse = (c) => {
   return "elementaire";
 };
 
+// Informations obligatoires de la feuille d'import PLANETE qui manquent pour un élève.
+export const MANQUES = { date: "date de naissance", date_fausse: "date à corriger", lieu: "lieu de naissance", sexe: "sexe", extrait: "extrait de naissance", niveau: "niveau de la classe" };
+export const manqueEleve = (e, niveau, controle) => [
+  !e.date_naissance && "date", controle === "invalide" && "date_fausse", !e.lieu_naissance && "lieu", !e.sexe && "sexe",
+  e.extrait_naissance == null && "extrait", !niveau && "niveau",
+].filter(Boolean);
+
 // Synthèse PLANETE d'une école, à partir des élèves de l'année (inscriptions actives) et des classes.
 //  eleves : [{ id, prenom, nom, sexe, date_naissance, lieu_naissance, extrait_naissance, statut_planete, classe_id, classe_avant }]
 //  classes : toutes les classes (toutes années) [{ id, nom, niveau_planete, cycle, annee_id }]
@@ -165,7 +172,7 @@ export const synthese = (eleves, classes, anneeActive, refAnnee) => {
     const avant = e.classe_avant ? niveauDe(parId.get(e.classe_avant)) : null;
     const statut = statutPlanete(e, niveau, avant);
     const date = controleDate(e.date_naissance, niveau, refAnnee);
-    return { ...e, niveau, statut, controle_date: date, age: ageA(e.date_naissance, new Date().toISOString().slice(0, 10)) };
+    return { ...e, niveau, statut, controle_date: date, age: ageA(e.date_naissance, new Date().toISOString().slice(0, 10)), manque: manqueEleve(e, niveau, date) };
   });
   const parClasse = classes.filter((c) => c.annee_id === anneeActive).map((c) => {
     const l = lignes.filter((x) => x.classe_id === c.id);
@@ -176,6 +183,8 @@ export const synthese = (eleves, classes, anneeActive, refAnnee) => {
       effectif: n(() => true), redoublants: n((x) => x.statut === 70), sans_extrait: n((x) => x.extrait_naissance === false), extrait_inconnu: l.filter((x) => x.extrait_naissance == null).length,
       dates_invalides: l.filter((x) => x.controle_date === "invalide").length, sans_date: l.filter((x) => x.controle_date === "manquante").length,
       a_verifier: l.filter((x) => x.controle_date === "a_verifier").length, sans_lieu: l.filter((x) => !x.lieu_naissance).length,
+      sans_sexe: l.filter((x) => !x.sexe).length, incomplets: l.filter((x) => x.manque.length).length,
+      pret: !!niveauDe(c) && l.length > 0 && !l.some((x) => x.manque.length),
     };
   });
   const total = (k) => parClasse.reduce((t, c) => ({ f: t.f + c[k].f, g: t.g + c[k].g }), { f: 0, g: 0 });
@@ -187,6 +196,8 @@ export const synthese = (eleves, classes, anneeActive, refAnnee) => {
       dates_invalides: parClasse.reduce((t, c) => t + c.dates_invalides, 0), sans_date: parClasse.reduce((t, c) => t + c.sans_date, 0),
       a_verifier: parClasse.reduce((t, c) => t + c.a_verifier, 0), sans_lieu: parClasse.reduce((t, c) => t + c.sans_lieu, 0),
       sans_niveau: parClasse.filter((c) => !c.niveau && c.effectif.f + c.effectif.g > 0).length,
+      sans_sexe: parClasse.reduce((t, c) => t + c.sans_sexe, 0), incomplets: parClasse.reduce((t, c) => t + c.incomplets, 0),
+      classes_pretes: parClasse.filter((c) => c.pret).length, classes_avec_eleves: parClasse.filter((c) => c.effectif.f + c.effectif.g > 0).length,
     },
   };
 };

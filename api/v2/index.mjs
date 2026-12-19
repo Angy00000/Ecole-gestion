@@ -4152,7 +4152,7 @@ const donneesPlanete = async (ctx) => {
 
 // Personnel tel que PLANETE le compte : administratif / enseignant (H / F), titulaires / contractuels, corps.
 const personnelPlanete = async () => {
-  const rows = await q("select id, prenom, nom, sexe, service, poste, corps, statut_agent, contrat from app.enseignants where statut='actif' order by nom, prenom");
+  const rows = await q("select id, prenom, nom, sexe, service, poste, corps, statut_agent, contrat, date_naissance from app.enseignants where statut='actif' order by nom, prenom");
   const cats = { administratif: { h: 0, f: 0 }, enseignant: { h: 0, f: 0 }, service: { h: 0, f: 0 } };
   let titulaires = 0, contractuels = 0;
   const a_completer = [];
@@ -4164,6 +4164,7 @@ const personnelPlanete = async () => {
     if (!p.sexe) manque.push("sexe");
     if (cat !== "service" && !p.corps) manque.push("corps");
     if (cat === "enseignant" && !p.statut_agent) manque.push("titulaire ou contractuel");
+    if (!p.date_naissance) manque.push("date de naissance");
     if (manque.length) a_completer.push({ id: p.id, prenom: p.prenom, nom: p.nom, categorie: cat, manque });
   }
   return { total: rows.length, categories: cats, titulaires, contractuels, a_completer };
@@ -4220,6 +4221,7 @@ route("GET", "/planete/eleves", async (ctx) => {
     id: x.id, matricule: x.matricule, prenom: x.prenom, nom: x.nom, sexe: x.sexe, date_naissance: x.date_naissance, lieu_naissance: x.lieu_naissance,
     age: x.age, extrait_naissance: x.extrait_naissance, nationalite: x.nationalite, langue: x.langue, orphelin: x.orphelin, handicap: x.handicap,
     motif_entree: x.motif_entree, statut_planete: x.statut_planete, statut: x.statut, niveau: x.niveau, classe_id: x.classe_id, controle_date: x.controle_date,
+    manque: x.manque,
   }));
   return { annee, ecole: { nom: etab.nom, code_ecole: etab.planete?.code_ecole || null }, classes: s.classes, eleves: lignes };
 });
