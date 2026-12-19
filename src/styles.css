@@ -1767,3 +1767,33 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
   .prof-tuiles > .prof-tuile { flex: 0 0 72%; max-width: 280px; scroll-snap-align: start; }
 }
 @media print { .raccourcis { display: none !important; } }
+
+/* Accueil partagé : cartes « Où aller » et tableau de bord séparés.
+   Grand écran : côte à côte. Plus petit : deux onglets en haut. */
+.accueil .hero { margin-bottom: 16px; }
+.accueil-onglets { margin-bottom: 18px; width: 100%; max-width: 460px; }
+.accueil-onglets button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 14.5px; height: 40px; padding: 0 16px; }
+.accueil-tdb-titre { display: none; font-family: var(--f-display); font-size: 21px; margin: 0; letter-spacing: -0.02em; }
+.accueil-split.vue-cartes .accueil-tdb { display: none; }
+.accueil-split.vue-tableau .accueil-cartes { display: none; }
+@media (min-width: 1280px) {
+  .accueil-onglets { display: none; }
+  .accueil-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .accueil-split .accueil-cartes, .accueil-split .accueil-tdb { display: grid !important; }
+  .accueil-split .accueil-cartes { display: block !important; position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; padding: 18px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface-2); scrollbar-width: thin; }
+  .accueil-cartes .racc-rail { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .accueil-cartes .racc-carte { min-height: 0; padding: 14px 12px 12px; gap: 6px; }
+  .accueil-cartes .racc-carte .ic { width: 36px; height: 36px; border-radius: 11px; }
+  .accueil-cartes .racc-carte strong { font-size: 13.5px; }
+  .accueil-cartes .racc-carte .d { font-size: 11.5px; }
+  .accueil-cartes .racc-carte .go { display: none; }
+  .accueil-cartes .racc-titre h2 { font-size: 19px; }
+  .accueil-tdb-titre { display: block; }
+  .accueil-tdb .c3 { grid-column: span 6; }
+  .accueil-tdb .c8, .accueil-tdb .c4, .accueil-tdb .c7, .accueil-tdb .c5 { grid-column: span 12; }
+}
+@media (min-width: 1600px) {
+  .accueil-tdb .c3 { grid-column: span 3; }
+  .accueil-tdb .c8 { grid-column: span 8; } .accueil-tdb .c4 { grid-column: span 4; }
+  .accueil-tdb .c7 { grid-column: span 7; } .accueil-tdb .c5 { grid-column: span 5; }
+}

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { UserPlus, Users, Wallet, CalendarDays, ArrowUpRight, TrendingUp, Utensils, Sparkles, School, ChevronRight, AlertTriangle, PenLine, CalendarCheck, Eye, EyeOff } from "lucide-react";
 import { TYPES_COURTS } from "../lib/format";
@@ -8,6 +8,7 @@ import Conformite from "../components/Conformite";
 import { useSession } from "../lib/session";
 import { fcfa, date, initiales, nombre, CYCLES } from "../lib/format";
 import Raccourcis from "../components/Raccourcis";
+import { LayoutGrid, BarChart3 } from "lucide-react";
 import { Spinner, ErrorBox, Empty } from "../components/ui";
 import { Ring, Donut, ClassBars, AreaChart } from "../components/charts";
 import MiseEnRoute from "../components/MiseEnRoute";
@@ -43,6 +44,9 @@ function Kpi({ icon: Icon, tone, label, value, unit, sub }) {
 export default function Dashboard() {
   const s = useSession();
   const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const vue = params.get("vue") === "tableau" ? "tableau" : "cartes";
+  const choisirVue = (v) => setParams(v === "tableau" ? { vue: "tableau" } : {}, { replace: true });
   const [discret, setDiscretState] = useState(lireDiscret);
   const setDiscret = (v) => { setDiscretState(v); try { localStorage.setItem(CLE_DISCRET, v ? "1" : "0"); } catch { /* rien */ } };
   const F = (n) => (discret ? MASQUE : n);
@@ -64,7 +68,39 @@ export default function Dashboard() {
   const derniere = s.etablissement?.derniere_sauvegarde;
   const rappel = s.peut("etablissement.ecrire") && (!derniere || Date.now() - new Date(derniere) > 7 * 864e5);
   return (
-    <div className="dash" style={{ marginTop: 14 }}>
+    <div className="accueil" style={{ marginTop: 14 }}>
+      <section className="hero lattice">
+        <div className="grow">
+          <span className="date"><CalendarDays size={15} />{JOURS[now.getDay()]} {now.getDate()} {MOIS[now.getMonth()]} {now.getFullYear()}</span>
+          {f && <button className="btn sm glass" style={{ float: "right", marginTop: -4 }} onClick={() => setDiscret(!discret)} aria-pressed={discret} title={discret ? "Afficher les montants" : "Masquer les montants (discrétion)"}>
+            {discret ? <Eye size={15} /> : <EyeOff size={15} />}<span className="hide-m">{discret ? "Afficher les chiffres" : "Masquer les chiffres"}</span>
+          </button>}
+          <h2>{salut} {s.user.prenom}</h2>
+          <p>Année scolaire {s.annee?.libelle} · {nombre(e.total)} élève{e.total > 1 ? "s" : ""} inscrit{e.total > 1 ? "s" : ""} dans {data.classes.length} classes{capa ? ` pour ${capa} places` : ""}.</p>
+          <div className="actions">
+            {s.peut("eleves.ecrire") && <Link className="btn gold" to="/eleves?nouveau=1"><UserPlus size={18} />Inscrire un élève</Link>}
+            <Link className="btn glass" to="/eleves"><Users size={18} />Voir les élèves</Link>
+            {s.peut("pedagogie.ecrire") && !s.peut("finances.lire") ? <>
+              <Link className="btn glass" to="/notes"><PenLine size={18} />Saisir des notes</Link>
+              {s.peut("absences.ecrire") && <Link className="btn glass" to="/absences"><CalendarCheck size={18} />Faire l'appel</Link>}
+            </> : <Link className="btn glass" to="/classes"><School size={18} />{s.peut("finances.lire") ? "Classes et tarifs" : "Classes"}</Link>}
+          </div>
+        </div>
+        <div className="hero-ring">
+          <Ring value={prog.pct} />
+          <div className="in"><strong>{prog.big}</strong><span>{prog.label}</span></div>
+        </div>
+      </section>
+      {/* Accueil partagé en deux : les cartes « Où aller » et le tableau de bord (chiffres).
+          Grand écran : côte à côte. Téléphone et tablette : deux onglets, chacun en haut de la page. */}
+      <div className="seg accueil-onglets" role="tablist">
+        <button role="tab" aria-selected={vue === "cartes"} className={vue === "cartes" ? "on" : ""} onClick={() => choisirVue("cartes")}><LayoutGrid size={16} />Où aller</button>
+        <button role="tab" aria-selected={vue === "tableau"} className={vue === "tableau" ? "on" : ""} onClick={() => choisirVue("tableau")}><BarChart3 size={16} />Tableau de bord</button>
+      </div>
+      <div className={`accueil-split vue-${vue}`}>
+        <aside className="accueil-cartes"><Raccourcis /></aside>
+        <div className="dash accueil-tdb">
+          <h2 className="accueil-tdb-titre c12">Tableau de bord</h2>
       <MiseEnRoute />
       {pl.data?.totaux && (() => {
         const t = pl.data.totaux, sans = t.sans_extrait.f + t.sans_extrait.g, dates = t.dates_invalides + t.sans_date;
@@ -107,30 +143,7 @@ export default function Dashboard() {
           <Link className="btn sm" to="/archives">Voir les archives</Link>
         </div>
       )}
-      <section className="hero lattice c12">
-        <div className="grow">
-          <span className="date"><CalendarDays size={15} />{JOURS[now.getDay()]} {now.getDate()} {MOIS[now.getMonth()]} {now.getFullYear()}</span>
-          {f && <button className="btn sm glass" style={{ float: "right", marginTop: -4 }} onClick={() => setDiscret(!discret)} aria-pressed={discret} title={discret ? "Afficher les montants" : "Masquer les montants (discrétion)"}>
-            {discret ? <Eye size={15} /> : <EyeOff size={15} />}<span className="hide-m">{discret ? "Afficher les chiffres" : "Masquer les chiffres"}</span>
-          </button>}
-          <h2>{salut} {s.user.prenom}</h2>
-          <p>Année scolaire {s.annee?.libelle} · {nombre(e.total)} élève{e.total > 1 ? "s" : ""} inscrit{e.total > 1 ? "s" : ""} dans {data.classes.length} classes{capa ? ` pour ${capa} places` : ""}.</p>
-          <div className="actions">
-            {s.peut("eleves.ecrire") && <Link className="btn gold" to="/eleves?nouveau=1"><UserPlus size={18} />Inscrire un élève</Link>}
-            <Link className="btn glass" to="/eleves"><Users size={18} />Voir les élèves</Link>
-            {s.peut("pedagogie.ecrire") && !s.peut("finances.lire") ? <>
-              <Link className="btn glass" to="/notes"><PenLine size={18} />Saisir des notes</Link>
-              {s.peut("absences.ecrire") && <Link className="btn glass" to="/absences"><CalendarCheck size={18} />Faire l'appel</Link>}
-            </> : <Link className="btn glass" to="/classes"><School size={18} />{s.peut("finances.lire") ? "Classes et tarifs" : "Classes"}</Link>}
-          </div>
-        </div>
-        <div className="hero-ring">
-          <Ring value={prog.pct} />
-          <div className="in"><strong>{prog.big}</strong><span>{prog.label}</span></div>
-        </div>
-      </section>
 
-      <Raccourcis className="c12" />
 
       <Kpi icon={Users} tone="teal" label="Élèves inscrits" value={nombre(e.total)} sub={<><Sparkles size={14} />{e.nouveaux} nouveaux · {e.reinscrits} réinscrits</>} />
       {f ? <>
@@ -215,6 +228,8 @@ export default function Dashboard() {
             Les inscriptions de l'année {s.annee?.libelle} apparaîtront ici.
           </Empty>
         )}
+      </div>
+        </div>
       </div>
     </div>
   );
