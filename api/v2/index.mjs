@@ -4679,6 +4679,78 @@ route("PUT", "/planete/remediation", async (ctx) => {
   return { ok: true, eleves: ops.length };
 });
 
+// ═══ PLANETE : notes rangées comme PLANETE (domaine → matière), sans toucher aux matières ni aux notes ═══
+// La correspondance « matière du logiciel → matière PLANETE » est gardée dans la fiche PLANETE de l'école
+// (etablissement.planete.correspondance) : les matières, les notes et les bulletins restent tels quels.
+const lireCorrespondance = async () => (await one("select planete->'correspondance' as c from app.etablissement where id=1"))?.c || {};
+route("GET", "/planete/matieres", async (ctx) => {
+  exige(ctx, "pedagogie.lire");
+  await exigePlanete();
+  const { ids } = await classesSuivi(ctx);
+  const corr = await lireCorrespondance();
+  const rows = await q(`select m.nom, count(distinct m.classe_id)::int as classes,
+      (select count(*)::int from app.evaluations v join app.matieres m2 on m2.id=v.matiere_id where m2.nom=m.nom and m2.classe_id = any($1::int[])) as evaluations
+    from app.matieres m where m.classe_id = any($1::int[]) group by m.nom order by m.nom`, [ids]);
+  return {
+    referentiel: PL.REFERENTIEL_NOTES, codes: PL.CODES_NOTES,
+    matieres: rows.map((r) => {
+      const choisi = r.nom in corr ? corr[r.nom] : null;
+      return { ...r, choisi, devine: PL.devinerMatiere(r.nom), code: choisi === "aucune" ? null : choisi || PL.devinerMatiere(r.nom) };
+    }),
+    peut_modifier: peut(ctx.user, "etablissement.ecrire"),
+  };
+});
+route("PUT", "/planete/matieres", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  await exigePlanete();
+  let c;
+  try { c = PL.correspondanceValide(ctx.body?.correspondance); } catch (e) { fail(400, e.message); }
+  const retirer = (Array.isArray(ctx.body?.retirer) ? ctx.body.retirer : []).map((x) => String(x).slice(0, 160));
+  if (!Object.keys(c).length && !retirer.length) fail(400, "Rien à enregistrer.");
+  await q(`update app.etablissement set planete = jsonb_set(coalesce(planete, '{}'::jsonb), '{correspondance}',
+      (coalesce(planete->'correspondance', '{}'::jsonb) - $2::text[]) || $1::jsonb), updated_at=now() where id=1`, [c, `{${retirer.map((x) => `"${x.replace(/["\\]/g, "")}"`).join(",")}}`]);
+  await journal(ctx, "modification_planete", "etablissement", 1, { correspondance: Object.keys(c).length, retirees: retirer.length });
+  return { ok: true };
+});
+
+// Notes d'une classe pour une période, regroupées par domaine et matière PLANETE (calculées comme le bulletin).
+route("GET", "/planete/notes", async (ctx) => {
+  exige(ctx, "pedagogie.lire");
+  await exigePlanete();
+  requis(ctx.query, [["classe_id", "La classe"]]);
+  await verifierClasse(ctx, ctx.query.classe_id);
+  const b = await calculerBulletins(ctx.query.classe_id, Number(ctx.query.trimestre) || 1);
+  const r = PL.notesPlanete(b, await lireCorrespondance());
+  return { classe: { id: b.classe?.id, nom: b.classe?.nom, annee: b.classe?.annee }, trimestre: b.trimestre, nb_compositions: b.nb_compositions || b.reglages?.periodes?.length || 3, reglages: b.reglages || null, ...r };
+});
+
+// Programmer les compositions comme sur PLANETE : une période, un type, des matières PLANETE cochées →
+// une évaluation par classe du cycle et par matière du logiciel qui y correspond. Rien n'est créé en double.
+route("POST", "/planete/programmer", async (ctx) => {
+  exige(ctx, "pedagogie.ecrire");
+  await exigePlanete();
+  const b = ctx.body || {};
+  const tri = Number(b.trimestre);
+  if (!Number.isInteger(tri) || tri < 1 || tri > 6) fail(400, "Choisissez la période.");
+  const type = b.type === "devoir" ? "devoir" : "composition";
+  const codes = (Array.isArray(b.codes) ? b.codes : []).filter((c) => PL.CODES_NOTES[c]);
+  if (!codes.length) fail(400, "Cochez au moins une matière.");
+  const date = b.date_eval ? String(b.date_eval).slice(0, 10) : null;
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) fail(400, "Date invalide.");
+  const { ids } = await classesSuivi(ctx);
+  const corr = await lireCorrespondance();
+  const mats = await q(`select m.id, m.classe_id, m.nom, m.bareme,
+      exists (select 1 from app.evaluations v where v.matiere_id=m.id and v.trimestre=$2 and v.type=$3) as deja
+    from app.matieres m where m.classe_id = any($1::int[])`, [ids, tri, type]);
+  const cibles = mats.filter((m) => codes.includes(PL.matierePlanete(m.nom, corr)));
+  const nouvelles = cibles.filter((m) => !m.deja);
+  if (nouvelles.length) await tx(nouvelles.map((m) => [
+    `insert into app.evaluations (classe_id, matiere_id, trimestre, type, date_eval, bareme, created_by) values ($1,$2,$3,$4,coalesce($5::date, current_date),$6,$7)`,
+    [m.classe_id, m.id, tri, type, date, m.bareme, ctx.user.id]]));
+  await journal(ctx, "programmation_planete", "evaluation", null, { trimestre: tri, type, creees: nouvelles.length });
+  return { creees: nouvelles.length, deja: cibles.length - nouvelles.length, classes: new Set(nouvelles.map((m) => m.classe_id)).size };
+});
+
 // ── Santé ─────────────────────────────────────────────────────────────────
 route("GET", "/", async () => {
   const [[base], [a]] = await tx([

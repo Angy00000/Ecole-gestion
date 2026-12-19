@@ -101,3 +101,28 @@ export async function fichierBulletins({ ecole, periode, bulletins }) {
   if (!wb.worksheets.length) wb.addWorksheet("Vide");
   return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
+
+// Notes rangées comme PLANETE (domaine → matière), une feuille par classe. Les notes viennent du bulletin du logiciel.
+export async function fichierNotesPlanete({ ecole, periode, classes }) {
+  const { default: ExcelJS } = await import("exceljs");
+  const wb = new ExcelJS.Workbook();
+  for (const n of classes) {
+    const ws = wb.addWorksheet(String(n.classe?.nom || "Classe").replace(/[\\/?*[\]:]/g, "-").slice(0, 31), { views: [{ state: "frozen", xSplit: 4, ySplit: 6 }] });
+    titre(ws, ecole, `Notes au format PLANETE · ${n.classe?.nom || ""} · ${periode}`, n.hors_planete?.length ? `Matières hors PLANETE (non reprises) : ${n.hors_planete.join(", ")}` : "Toutes les matières sont rangées dans PLANETE");
+    const cols = n.colonnes;
+    // Ligne 5 : domaines, ligne 6 : matières.
+    ["N°", "Matricule", "Nom", "Prénom"].forEach((t, i) => { ws.getCell(6, i + 1).value = t; });
+    cols.forEach((c, i) => { ws.getCell(5, 5 + i).value = c.domaine; ws.getCell(6, 5 + i).value = `${c.nom} (sur ${c.sur})`; });
+    for (const r of [5, 6]) for (let i = 1; i <= 4 + cols.length; i++) {
+      const c = ws.getCell(r, i); c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.alignment = { wrapText: true, vertical: "middle" };
+      c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: r === 5 ? "FF1B3550" : BLEU } };
+    }
+    [5, 12, 18, 20, ...cols.map(() => 18)].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+    ws.getRow(6).height = 32;
+    n.eleves.forEach((e, i) => {
+      ws.getRow(7 + i).values = [i + 1, e.matricule || "", String(e.nom || "").toUpperCase(), e.prenom, ...cols.map((c) => (e.notes[c.code] == null ? "" : e.notes[c.code]))];
+    });
+  }
+  if (!wb.worksheets.length) wb.addWorksheet("Vide");
+  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}

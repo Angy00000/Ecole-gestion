@@ -8,7 +8,7 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { Spinner, ErrorBox, Empty, Select, Textarea, useToast } from "../components/ui";
 import { telecharger } from "../lib/planete";
-import { fichierSuivi, fichierBulletins, ETATS_CAHIER, ETATS_COMPO } from "../lib/planeteSuivi";
+import { fichierSuivi, fichierBulletins, fichierNotesPlanete, ETATS_CAHIER, ETATS_COMPO } from "../lib/planeteSuivi";
 import { TRIMESTRES } from "../lib/format";
 
 // Différences entre logiciels : page « Cahier de textes » et activation par la direction.
@@ -303,7 +303,123 @@ export function Compositions({ cycle }) {
         {prochaines.length ? <div className="table-wrap"><table className="table"><tbody>{prochaines.map((e) => <tr key={e.id}><td className="nw">{dateFr(e.date_eval)}</td><td>{noms.get(e.classe_id)}</td><td>{e.matiere}{e.libelle ? ` · ${e.libelle}` : ""}</td></tr>)}</tbody></table></div>
           : <Empty icon={CalendarDays} title="Aucune évaluation planifiée à venir">Les compositions se créent dans « Notes », avec leur date.</Empty>}
       </div>
+      <NotesPlanete cycle={cycle} tri={tri} />
     </div>
+  );
+}
+
+// ── Notes rangées comme PLANETE : correspondance des matières, programmation, notes par domaine ──
+function NotesPlanete({ cycle, tri }) {
+  const s = useSession(), toast = useToast(), qc = useQueryClient();
+  const mq = useQuery({ queryKey: ["planete", "matieres", cycle], queryFn: () => api.get("/planete/matieres", { cycle }) });
+  const [choix, setChoix] = useState({});
+  const [busy, setBusy] = useState(null);
+  const [prog, setProg] = useState({ trimestre: tri, type: "composition", date_eval: "", codes: [] });
+  const [cid, setCid] = useState("");
+  const sq = useSuivi(cycle, lundiDe(aujourdhui()));
+  const classes = sq.data?.lignes || [];
+  const sel = cid || String(classes[0]?.id || "");
+  const nq = useQuery({ queryKey: ["planete", "notes", sel, tri], queryFn: () => api.get("/planete/notes", { classe_id: sel, trimestre: tri }), enabled: !!sel });
+  useEffect(() => { setProg((p) => ({ ...p, trimestre: tri })); }, [tri]);
+  if (mq.isLoading) return <Spinner />;
+  if (mq.error) return <ErrorBox error={mq.error} />;
+  const d = mq.data;
+  const options = d.referentiel.flatMap((dom) => [...(dom.code ? [[dom.code, `${dom.domaine} (domaine entier)`, dom.domaine]] : []), ...dom.matieres.map((m) => [m.code, m.nom, dom.domaine])]);
+  const val = (m) => (m.nom in choix ? choix[m.nom] : m.choisi || m.devine || "");
+  const aChoisir = d.matieres.filter((m) => !val(m));
+  const n = Object.keys(choix).length;
+  const garder = async () => {
+    setBusy("corr");
+    try {
+      const correspondance = {}, retirer = [];
+      for (const [k, v] of Object.entries(choix)) { if (v) correspondance[k] = v; else retirer.push(k); }
+      await api.put("/planete/matieres", { correspondance, retirer });
+      toast("Rangement enregistré"); setChoix({}); qc.invalidateQueries({ queryKey: ["planete"] });
+    } catch (e) { toast(e.message, "error"); }
+    setBusy(null);
+  };
+  const programmer = async () => {
+    setBusy("prog");
+    try {
+      const r = await api.post(`/planete/programmer?cycle=${cycle}`, prog);
+      toast(r.creees ? `${r.creees} évaluation${r.creees > 1 ? "s" : ""} programmée${r.creees > 1 ? "s" : ""} dans ${r.classes} classe${r.classes > 1 ? "s" : ""}${r.deja ? ` (${r.deja} existaient déjà)` : ""}` : "Tout était déjà programmé : rien de créé.");
+      qc.invalidateQueries({ queryKey: ["planete"] });
+    } catch (e) { toast(e.message, "error"); }
+    setBusy(null);
+  };
+  const cocher = (codes, on) => setProg((p) => ({ ...p, codes: on ? [...new Set([...p.codes, ...codes])] : p.codes.filter((c) => !codes.includes(c)) }));
+  const nd = nq.data;
+  const excel = async () => {
+    try { telecharger(await fichierNotesPlanete({ ecole: "", periode: TRIMESTRES[tri] || `Période ${tri}`, classes: [nd] }), `Notes_PLANETE_${String(nd.classe?.nom || "classe").replace(/[^A-Za-z0-9]+/g, "_")}_P${tri}.xlsx`); }
+    catch (e) { toast(e.message, "error"); }
+  };
+  return (
+    <>
+      <h3 style={{ margin: "8px 0 0" }}>Notes rangées comme PLANETE (domaine, matière)</h3>
+      <div className="alert info" style={{ alignItems: "center" }}><CheckCircle2 size={18} /><span>Ce rangement ne change rien à ce qui est enregistré : les matières, les notes et les bulletins restent exactement les mêmes. Il dit seulement dans quelle matière de PLANETE chaque matière du logiciel se range.</span></div>
+      <div className="card">
+        <div className="card-head"><h3>1. Où se range chaque matière dans PLANETE</h3>{d.peut_modifier && <button className="btn sm primary" disabled={!n || !!busy} onClick={garder}><Save size={15} />{busy === "corr" ? "Enregistrement…" : n ? `Enregistrer (${n})` : "Enregistrer"}</button>}</div>
+        {aChoisir.length > 0 && <div className="card-body" style={{ paddingBottom: 0 }}><div className="alert" style={{ alignItems: "center", margin: 0 }}><AlertTriangle size={18} /><span>{aChoisir.length} matière{aChoisir.length > 1 ? "s" : ""} sans équivalent clair dans PLANETE : {aChoisir.map((m) => m.nom).join(", ")}. Choisissez où la ranger, ou laissez « Pas dans PLANETE ».</span></div></div>}
+        <div className="table-wrap"><table className="table"><thead><tr><th>Matière du logiciel</th><th>Classes</th><th>Se range dans PLANETE</th></tr></thead>
+          <tbody>{d.matieres.map((m) => {
+            const v = val(m);
+            return (
+              <tr key={m.nom}>
+                <td><strong>{m.nom}</strong>{!m.choisi && m.devine && !(m.nom in choix) && <div className="xs muted">Proposé d'après le nom, à confirmer</div>}</td>
+                <td>{m.classes}</td>
+                <td><Select value={v} disabled={!d.peut_modifier} onChange={(e) => setChoix((c) => ({ ...c, [m.nom]: e.target.value }))} style={{ maxWidth: 360, borderColor: v ? undefined : ROUGE }}>
+                  <option value="">À choisir</option><option value="aucune">Pas dans PLANETE</option>
+                  {d.referentiel.map((dom) => <optgroup key={dom.domaine} label={dom.domaine}>{options.filter((o) => o[2] === dom.domaine).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</optgroup>)}
+                </Select></td>
+              </tr>
+            );
+          })}</tbody></table></div>
+      </div>
+      {s.peut("pedagogie.ecrire") && <div className="card">
+        <div className="card-head"><h3>2. Programmer les compositions (comme PLANETE)</h3><button className="btn sm primary" disabled={!prog.codes.length || !!busy} onClick={programmer}>{busy === "prog" ? "Programmation…" : "Enregistrer"}</button></div>
+        <div className="card-body stack" style={{ gap: 12 }}>
+          <div className="grid g3">
+            <label className="small"><span className="muted">Trimestre *</span><Select value={prog.trimestre} onChange={(e) => setProg({ ...prog, trimestre: Number(e.target.value) })}>{[1, 2, 3].map((t) => <option key={t} value={t}>{TRIMESTRES[t] || `Période ${t}`}</option>)}</Select></label>
+            <label className="small"><span className="muted">Type évaluation *</span><Select value={prog.type} onChange={(e) => setProg({ ...prog, type: e.target.value })}><option value="composition">Composition</option><option value="devoir">Devoir</option></Select></label>
+            <label className="small"><span className="muted">Date</span><input className="input" type="date" value={prog.date_eval} onChange={(e) => setProg({ ...prog, date_eval: e.target.value })} /></label>
+          </div>
+          <div className="grid g2">{d.referentiel.map((dom) => {
+            const codes = [...(dom.code ? [dom.code] : []), ...dom.matieres.map((m) => m.code)];
+            const tout = codes.every((c) => prog.codes.includes(c));
+            return (
+              <div key={dom.domaine} className="card" style={{ padding: 0, overflow: "hidden" }}>
+                <div style={{ background: "#25476a", color: "#fff", padding: "8px 12px", fontWeight: 700 }}>{dom.domaine}</div>
+                <div style={{ padding: 12 }}>
+                  <label className="row small" style={{ gap: 8, marginBottom: 6 }}><input type="checkbox" checked={tout} onChange={(e) => cocher(codes, e.target.checked)} />Programmer les compositions du domaine</label>
+                  {dom.matieres.map((m) => (
+                    <label key={m.code} className="row" style={{ gap: 8, alignItems: "flex-start", marginTop: 4 }}><input type="checkbox" checked={prog.codes.includes(m.code)} onChange={(e) => cocher([m.code], e.target.checked)} />
+                      <span><strong>{m.nom}</strong><div className="xs muted">{m.sous.join(" · ")}</div></span></label>
+                  ))}
+                </div>
+              </div>
+            );
+          })}</div>
+          <p className="small muted" style={{ margin: 0 }}>Crée une évaluation dans chaque classe pour les matières du logiciel rangées dans les matières cochées. Une évaluation déjà créée pour ce trimestre et ce type n'est pas refaite. Les notes se saisissent ensuite dans <Link to="/notes">Notes</Link>, comme d'habitude.</p>
+        </div>
+      </div>}
+      <div className="card">
+        <div className="card-head"><h3>3. Notes de la classe, rangées comme PLANETE · {TRIMESTRES[tri] || `Période ${tri}`}</h3>
+          <div className="row" style={{ gap: 8 }}><Select value={sel} onChange={(e) => setCid(e.target.value)} style={{ maxWidth: 180 }}>{classes.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}</Select>
+            <button className="btn sm" disabled={!nd?.colonnes?.length} onClick={excel}><Download size={15} />Excel</button></div></div>
+        {nq.isLoading ? <Spinner /> : nq.error ? <div className="card-body"><ErrorBox error={nq.error} /></div> : !nd ? null : !nd.colonnes.length
+          ? <Empty icon={CalendarDays} title="Pas de notes rangées dans PLANETE pour cette classe">Rangez les matières ci-dessus, puis saisissez les notes dans « Notes ».</Empty>
+          : <>
+            <div className="table-wrap"><table className="table">
+              <thead>
+                <tr><th rowSpan={2}>Élève</th>{[...new Set(nd.colonnes.map((c) => c.domaine))].map((dm) => <th key={dm} colSpan={nd.colonnes.filter((c) => c.domaine === dm).length} style={{ textAlign: "center", background: "var(--surface-2)" }}>{dm}</th>)}</tr>
+                <tr>{nd.colonnes.map((c) => <th key={c.code} title={c.source.join(", ")}>{c.nom}<div className="xs muted">sur {c.sur}</div></th>)}</tr>
+              </thead>
+              <tbody>{nd.eleves.map((e) => <tr key={e.eleve_id}><td className="nw">{e.nom} {e.prenom}</td>{nd.colonnes.map((c) => <td key={c.code} style={e.notes[c.code] == null ? { color: ROUGE } : undefined}>{e.notes[c.code] ?? "—"}</td>)}</tr>)}</tbody>
+            </table></div>
+            {nd.hors_planete.length > 0 && <div className="card-body small muted">Pas reprises (hors PLANETE ou à ranger) : {nd.hors_planete.join(", ")}.</div>}
+          </>}
+      </div>
+    </>
   );
 }
 
@@ -423,6 +539,15 @@ export function ExportBulletins({ classes, ecole }) {
     } catch (e) { toast(e.message, "error"); }
     setBusy(null);
   };
+  const notesPl = async () => {
+    setBusy("notes");
+    try {
+      const liste = (await Promise.all(classes.map((c) => api.get("/planete/notes", { classe_id: c.id, trimestre: per })))).filter((x) => x.colonnes?.length && x.eleves?.length);
+      if (!liste.length) throw new Error("Aucune note rangée dans PLANETE pour cette période.");
+      telecharger(await fichierNotesPlanete({ ecole, periode: libPeriode(q.data, per), classes: liste }), `Notes_PLANETE_P${per}.xlsx`);
+    } catch (e) { toast(e.message, "error"); }
+    setBusy(null);
+  };
   if (!classes.length) return <div className="card"><Empty title="Aucune classe pour ce cycle" /></div>;
   const lien = `/bulletins?classe=${cid}&trimestre=${per}${eleve ? `&eleve=${eleve}` : ""}`;
   const sansNotes = q.data && !q.data.matieres?.length;
@@ -443,6 +568,7 @@ export function ExportBulletins({ classes, ecole }) {
             <button className="btn sm" onClick={() => excel(false)} disabled={!!busy}><Download size={15} />{busy === "une" ? "Préparation…" : "Récapitulatif Excel de la classe"}</button>
           </>}
           <button className="btn sm" onClick={() => excel(true)} disabled={!!busy}><Download size={15} />{busy === "toutes" ? "Préparation…" : "Récapitulatif Excel de toutes les classes"}</button>
+          <button className="btn sm" onClick={notesPl} disabled={!!busy}><Download size={15} />{busy === "notes" ? "Préparation…" : "Notes au format PLANETE (toutes les classes)"}</button>
         </div>
         <p className="small muted" style={{ margin: 0 }}>Les bulletins sont ceux du logiciel, avec ses notes et ses appréciations : la page qui s'ouvre les télécharge en PDF ou les imprime. Le récapitulatif Excel donne, par élève, les notes par matière, la moyenne, le rang, la mention et l'appréciation. PLANETE n'a pas de modèle de bulletin à importer.</p>
       </div>

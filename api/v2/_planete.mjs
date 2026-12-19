@@ -400,3 +400,79 @@ export const groupesBesoins = (rows) => {
   }
   return out;
 };
+
+// ═══ Notes : référentiel de PLANETE (écran Compositions → programmer) ═══
+// Domaine → matière → sous-matières, tel que PLANETE l'affiche pour l'élémentaire.
+export const REFERENTIEL_NOTES = [
+  { domaine: "Anglais", matieres: [{ code: "anglais", nom: "Anglais", sous: ["Anglais"] }] },
+  { domaine: "Arabe", matieres: [{ code: "arabe", nom: "Arabe", sous: ["Arabe", "Éducation religieuse"] }] },
+  { domaine: "Éducation à la science et à la vie sociale", code: "esvs", matieres: [
+    { code: "ddm", nom: "Découverte du monde", sous: ["Géographie", "Histoire", "Initiation à la science et à la technologie"] },
+    { code: "edd", nom: "Éducation au développement durable", sous: ["Vivre dans son milieu", "Vivre ensemble"] }] },
+  { domaine: "Éducation physique, sportive et artistique", code: "epsa", matieres: [
+    { code: "art", nom: "Éducation artistique", sous: ["Arts plastiques", "Arts scéniques", "Éducation artistique", "Éducation musicale"] },
+    { code: "eps", nom: "Éducation physique et sportive", sous: ["Activités physiques", "Activités sportives"] }] },
+  { domaine: "Langue et communication", code: "lc", matieres: [
+    { code: "ce", nom: "Communication écrite", sous: ["Écriture", "Lecture", "Production d'écrits", "Renforcement pédagogique"] },
+    { code: "co", nom: "Communication orale", sous: ["Langage", "Récitation"] }] },
+  { domaine: "Mathématiques", matieres: [{ code: "maths", nom: "Mathématiques", sous: ["Activité de mesure", "Activités de résolution de problèmes", "Activités géométriques", "Activités numériques"] }] },
+];
+// Une matière du logiciel qui couvre tout un domaine (ex. « Langue et communication » sur le bulletin) se range au niveau du domaine.
+export const CODES_NOTES = Object.fromEntries(REFERENTIEL_NOTES.flatMap((d) => [
+  ...(d.code ? [[d.code, { code: d.code, nom: `${d.domaine} (domaine entier)`, domaine: d.domaine, sous: d.matieres.map((m) => m.nom), entier: true }]] : []),
+  ...d.matieres.map((m) => [m.code, { ...m, domaine: d.domaine }])]));
+const COLONNES_NOTES = REFERENTIEL_NOTES.flatMap((d) => [...(d.code ? [d.code] : []), ...d.matieres.map((m) => m.code)]).map((c) => CODES_NOTES[c]);
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[’']/g, " ");
+const REGLES_NOTES = [
+  ["anglais", /anglais/], ["arabe", /arabe|religi|coran/],
+  ["ce", /lecture|ecriture|graphisme|production|renforcement|communication ecrite|orthographe|grammaire|conjugaison|dictee|redaction/],
+  ["co", /langage|recitation|communication orale|vocabulaire|poesie|conte|expression orale/],
+  ["edd", /developpement durable|\bedd\b|vivre dans|vdsm|vivre ensemble|valeurs|civique|environnement|hygiene/],
+  ["ddm", /decouverte du monde|geograph|histoire|initiation scien|\bist\b|scien/],
+  ["maths", /math|calcul|numeriqu|geometri|mesure|resolution|probleme/],
+  ["eps", /education physique|\beps\b|sport|psychomotric|motricite/],
+  ["art", /\barts?\b|chant|musi|dessin|scenique|plastique|artistique/],
+];
+// Matière PLANETE d'après le nom d'une matière du logiciel, seulement quand c'est sans ambiguïté
+// (une seule matière PLANETE possible) ; sinon rien : l'école choisit elle-même.
+export const devinerMatiere = (nom) => {
+  const n = norm(nom);
+  const codes = [...new Set(REGLES_NOTES.filter(([, re]) => re.test(n)).map(([c]) => c))];
+  if (codes.length === 1) return codes[0];
+  // Nom du domaine lui-même (« Langue et communication — Ressources ») : rangé au niveau du domaine.
+  if (!codes.length) return REFERENTIEL_NOTES.find((d) => d.code && n.includes(norm(d.domaine)))?.code || null;
+  return null;
+};
+// Correspondance enregistrée par l'école, sinon devinée ; « aucune » = pas dans PLANETE.
+export const matierePlanete = (nom, corr = {}) => {
+  const n = String(nom || "").trim();
+  const k = [n, n.split(/\s+—\s+/)[0]].find((x) => x in corr);
+  if (k) return corr[k] === "aucune" ? null : corr[k];
+  return devinerMatiere(n);
+};
+export const correspondanceValide = (src) => {
+  const out = {};
+  for (const [k, v] of Object.entries(src || {})) {
+    const nom = String(k).trim().slice(0, 160);
+    if (!nom) continue;
+    if (v !== "aucune" && !CODES_NOTES[v]) throw Object.assign(new Error(`Matière PLANETE inconnue pour « ${nom} ».`), { status: 400 });
+    out[nom] = v;
+  }
+  return out;
+};
+// Notes d'une classe regroupées comme PLANETE (domaine → matière), à partir du bulletin calculé par le logiciel.
+export const notesPlanete = (b, corr = {}) => {
+  const codes = (b.matieres || []).map((m) => matierePlanete(m.nom, corr));
+  const colonnes = COLONNES_NOTES.map((c) => ({ code: c.code, nom: c.nom, domaine: c.domaine }))
+    .map((c) => ({ ...c, sur: (b.matieres || []).reduce((t, m, k) => t + (codes[k] === c.code ? Number(m.bareme) || 0 : 0), 0), source: (b.matieres || []).filter((_, k) => codes[k] === c.code).map((m) => m.nom) }))
+    .filter((c) => c.sur > 0);
+  const eleves = (b.eleves || []).map((e) => ({
+    eleve_id: e.eleve_id, matricule: e.matricule, nom: e.nom, prenom: e.prenom, sexe: e.sexe,
+    notes: Object.fromEntries(colonnes.map((c) => {
+      const ls = (e.lignes || []).filter((_, k) => codes[k] === c.code && e.lignes[k].moyenne != null);
+      return [c.code, ls.length ? Math.round(ls.reduce((t, l) => t + Number(l.moyenne), 0) * 100) / 100 : null];
+    })),
+    moyenne: e.moyenne, rang: e.rang,
+  }));
+  return { colonnes, eleves, hors_planete: (b.matieres || []).filter((_, k) => !codes[k]).map((m) => m.nom) };
+};
