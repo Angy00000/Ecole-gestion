@@ -14,6 +14,7 @@ import "@fontsource/sora/700.css";
 import "@fontsource/sora/800.css";
 import "./styles.css";
 import { demarrerAjustement } from "./lib/ajuster";
+import { bandeauVoirComme } from "./lib/voirComme";
 
 document.documentElement.dataset.theme = localStorage.getItem("eg2_theme") || "light";
 
@@ -21,15 +22,19 @@ document.documentElement.dataset.theme = localStorage.getItem("eg2_theme") || "l
 // on recharge la page une fois pour prendre la nouvelle version, puis l'action fonctionne.
 demarrerAjustement();
 
-// Mode support depuis la console Angy Company : lien …/#support=<jeton signé> → session administrateur.
-const supportJeton = (location.hash.match(/^#support=([^&]+)/) || [])[1];
-if (supportJeton) {
+// Mode support depuis la console Angy Company : lien …/#support=<jeton signé>[&aller=/page] → session administrateur,
+// ouverte directement à la bonne page. Lien …/#voir=<jeton signé> → écran d'une personne précise, en lecture seule.
+const lienConsole = location.hash.match(/^#(support|voir)=([^&]+)(?:&aller=(\/[a-z0-9\-/]*))?$/);
+if (lienConsole) {
+  const [, genre, jeton, aller] = lienConsole;
+  const page = genre === "support" && aller && !aller.startsWith("//") ? aller : "/";
   history.replaceState(null, "", location.pathname);
-  fetch("/api/v2/pont/support", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: decodeURIComponent(supportJeton) }) })
+  fetch(`/api/v2/pont/${genre}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ t: decodeURIComponent(jeton) }) })
     .then((r) => r.json().then((d) => (r.ok ? d : Promise.reject(new Error(d.error || "Accès refusé")))))
-    .then((d) => { localStorage.setItem("eg2_token", d.token); location.replace("/"); })
+    .then((d) => { localStorage.setItem("eg2_token", d.token); location.replace(page); })
     .catch((e) => alert(e.message));
 }
+bandeauVoirComme("eg2_token");
 window.addEventListener("vite:preloadError", (e) => {
   if (!navigator.onLine) return;
   const k = "eg2_rechargement_maj";

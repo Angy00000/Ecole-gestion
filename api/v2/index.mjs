@@ -370,6 +370,16 @@ route("GET", "/pont/resume", async (ctx) => {
   const f = d.finances ? { jour: d.finances.jour, mois: d.finances.mois, annee: d.finances.annee, depenses_mois: d.finances.depenses_mois, impayes: d.finances.impayes } : null;
   return { etablissement: { nom: etab?.nom, ville: etab?.ville }, effectif: { total: d.effectif?.total }, finances: f, documents: d.documents, ...act };
 }, { public: true });
+// « Voir comme » : session d'une personne précise, en lecture seule, 1 heure, notée dans le journal.
+route("POST", "/pont/voir", async (ctx) => {
+  const o = pontJeton(ctx.body?.t);
+  if (!o || o.action !== "voir") fail(401, "Lien expiré : rouvrez l'école depuis la console.");
+  const u = await one(`select ${USER_COLS} from app.utilisateurs where id=$1 and actif`, [Number(o.utilisateur_id) || 0]);
+  if (!u) fail(404, "Compte introuvable ou bloqué.");
+  await journal({ user: u }, "voir comme (console Angy Company, lecture seule)", "utilisateur", u.id, { par: String(o.par || "console").slice(0, 80) });
+  const p = b64(JSON.stringify({ id: u.id, role: u.role, lec: 1, nom: `${u.prenom || ""} ${u.nom || ""}`.trim(), exp: Date.now() + 3600e3 }));
+  return { user: { ...u, doit_changer_mdp: false }, token: `${p}.${hmac(p, await secret())}` };
+}, { public: true });
 route("POST", "/pont/support", async (ctx) => {
   const o = pontJeton(ctx.body?.t);
   if (!o || o.action !== "support") fail(401, "Lien expiré : rouvrez l'école depuis la console.");
@@ -3924,8 +3934,17 @@ route("POST", "/alertes/vues", async (ctx) => {
 });
 route("GET", "/journal", async (ctx) => {
   exige(ctx, "journal.lire");
+  // Filtres facultatifs (console « Gérer ») : personne, période, action, mot cherché dans le détail.
+  const p = [], w = [];
+  const f = ctx.query;
+  if (/^\d+$/.test(f.utilisateur_id || "")) { p.push(Number(f.utilisateur_id)); w.push(`j.utilisateur_id=$${p.length}`); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.du || "")) { p.push(f.du); w.push(`j.created_at >= $${p.length}::date`); }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f.au || "")) { p.push(f.au); w.push(`j.created_at < $${p.length}::date + 1`); }
+  if (f.action) { p.push(String(f.action).slice(0, 60)); w.push(`j.action=$${p.length}`); }
+  if (f.recherche) { p.push(`%${String(f.recherche).slice(0, 60)}%`); w.push(`(j.details::text ilike $${p.length} or j.action ilike $${p.length} or j.entite ilike $${p.length})`); }
+  p.push(Math.min(Number(f.limit) || 100, 500));
   return q(`select j.*, u.prenom || ' ' || u.nom as utilisateur from app.journal j
-    left join app.utilisateurs u on u.id=j.utilisateur_id order by j.created_at desc limit $1`, [Math.min(Number(ctx.query.limit) || 100, 500)]);
+    left join app.utilisateurs u on u.id=j.utilisateur_id ${w.length ? "where " + w.join(" and ") : ""} order by j.created_at desc limit $${p.length}`, p);
 });
 
 // ═══ RÉUNIONS : réunions administratives et réunions de tout le personnel ═══
@@ -4805,6 +4824,11 @@ export default {
           if (!t || t.parent) fail(401, "Session expirée, reconnectez-vous.");
           ctx.user = await one(`select ${USER_COLS} from app.utilisateurs where id=$1 and actif`, [t.id]);
           if (!ctx.user) fail(401, "Compte désactivé.");
+          // « Voir comme » depuis la console Angy Company : l'écran de la personne, sans rien pouvoir modifier.
+          if (t.lec) {
+            if (request.method !== "GET") fail(403, "« Voir comme » : lecture seule, rien ne peut être modifié. Ouvrez l'école en mode support depuis la console pour agir.");
+            ctx.user = { ...ctx.user, doit_changer_mdp: false };
+          }
           await chargerRoles();
           if (espaceProf(ctx.user) && !ESPACE_PROF.has(`${r.method} ${r.pattern}`)) fail(403, "L'espace enseignant donne accès seulement à votre classe : élèves, notes, absences et emploi du temps.");
           await verifierClasse(ctx, ctx.query.classe_id ?? ctx.body?.classe_id);
