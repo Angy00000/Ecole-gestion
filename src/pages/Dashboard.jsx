@@ -45,8 +45,8 @@ export default function Dashboard() {
   const s = useSession();
   const nav = useNavigate();
   const [params, setParams] = useSearchParams();
-  const vue = params.get("vue") === "tableau" ? "tableau" : "cartes";
-  const choisirVue = (v) => setParams(v === "tableau" ? { vue: "tableau" } : {}, { replace: true });
+  const vue = params.get("vue") === "cartes" ? "cartes" : "tableau";
+  const choisirVue = (v) => setParams(v === "cartes" ? { vue: "cartes" } : {}, { replace: true });
   const [discret, setDiscretState] = useState(lireDiscret);
   const setDiscret = (v) => { setDiscretState(v); try { localStorage.setItem(CLE_DISCRET, v ? "1" : "0"); } catch { /* rien */ } };
   const F = (n) => (discret ? MASQUE : n);
@@ -92,13 +92,12 @@ export default function Dashboard() {
         </div>
       </section>
       {/* Accueil partagé en deux : les cartes « Où aller » et le tableau de bord (chiffres).
-          Grand écran : côte à côte. Téléphone et tablette : deux onglets, chacun en haut de la page. */}
+          Grand écran : tableau de bord à gauche, cartes à droite. Téléphone et tablette : deux onglets, chacun en haut de la page. */}
       <div className="seg accueil-onglets" role="tablist">
-        <button role="tab" aria-selected={vue === "cartes"} className={vue === "cartes" ? "on" : ""} onClick={() => choisirVue("cartes")}><LayoutGrid size={16} />Où aller</button>
         <button role="tab" aria-selected={vue === "tableau"} className={vue === "tableau" ? "on" : ""} onClick={() => choisirVue("tableau")}><BarChart3 size={16} />Tableau de bord</button>
+        <button role="tab" aria-selected={vue === "cartes"} className={vue === "cartes" ? "on" : ""} onClick={() => choisirVue("cartes")}><LayoutGrid size={16} />Où aller</button>
       </div>
       <div className={`accueil-split vue-${vue}`}>
-        <aside className="accueil-cartes"><Raccourcis /></aside>
         <div className="dash accueil-tdb">
           <h2 className="accueil-tdb-titre c12">Tableau de bord</h2>
       <MiseEnRoute />
@@ -230,6 +229,7 @@ export default function Dashboard() {
         )}
       </div>
         </div>
+        <aside className="accueil-cartes"><Raccourcis /></aside>
       </div>
     </div>
   );

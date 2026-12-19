@@ -1778,7 +1778,7 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 .accueil-split.vue-tableau .accueil-cartes { display: none; }
 @media (min-width: 1280px) {
   .accueil-onglets { display: none; }
-  .accueil-split { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 24px; align-items: start; }
+  .accueil-split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 24px; align-items: start; }
   .accueil-split .accueil-cartes, .accueil-split .accueil-tdb { display: grid !important; }
   .accueil-split .accueil-cartes { display: block !important; position: sticky; top: 84px; max-height: calc(100vh - 100px); overflow-y: auto; padding: 18px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface-2); scrollbar-width: thin; }
   .accueil-cartes .racc-rail { grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -1796,4 +1796,67 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
   .accueil-tdb .c3 { grid-column: span 3; }
   .accueil-tdb .c8 { grid-column: span 8; } .accueil-tdb .c4 { grid-column: span 4; }
   .accueil-tdb .c7 { grid-column: span 7; } .accueil-tdb .c5 { grid-column: span 5; }
+}
+
+/* =========================================================
+   Pages plus simples (comme Bati Pro)
+   ========================================================= */
+/* « Où vous êtes » : Accueil › groupe › pages voisines */
+.fil { display: flex; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 0; }
+.fil a { color: inherit; text-decoration: none; }
+.fil-home { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.fil-home:hover { color: var(--teal); }
+.fil-groupe { flex: none; color: var(--ink-2); }
+.fil-sep { flex: none; opacity: .6; }
+.fil-pages { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; min-width: 0; }
+.fil-pages::-webkit-scrollbar { display: none; }
+.fil-page { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2) !important; }
+.fil-page:hover { border-color: var(--teal); }
+.fil-page.active { background: var(--teal); border-color: var(--teal); color: #fff !important; }
+@media (max-width: 760px) {
+  .fil { flex-wrap: wrap; row-gap: 8px; }
+  .fil-pages { flex-basis: 100%; margin: 0 -16px; padding: 2px 16px; scroll-snap-type: x proximity; }
+  .fil-page { scroll-snap-align: start; padding: 8px 14px; }
+}
+@media print { .fil { display: none !important; } }
+
+/* Onglets des pages : de vrais boutons bien visibles, tous affichés */
+.tabs { flex-wrap: wrap; width: auto; background: transparent; border: 0; box-shadow: none; padding: 0; gap: 8px; overflow: visible; }
+.tabs button, .tabs a { height: 44px; padding: 0 18px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); border-radius: 12px; box-shadow: var(--sh-1); font-size: 14px; }
+.tabs button:hover, .tabs a:hover { border-color: var(--teal); }
+.tabs .on { background: var(--teal-800); border-color: var(--teal-800); }
+@media (max-width: 760px) {
+  .tabs { flex-wrap: nowrap; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding: 2px 16px 6px; max-width: none; width: auto; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button, .tabs a { scroll-snap-align: start; flex: none; }
+  .card .tabs, .modal .tabs { margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; }
+}
+
+/* Titres de page plus aérés */
+.page-head h1 { letter-spacing: -0.02em; }
+@media (max-width: 760px) {
+  .page-head { margin: 10px 0 16px; gap: 12px; }
+  .page-head .actions { width: 100%; }
+  .page-head .actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .toolbar { padding: 12px; }
+  .toolbar .with-icon, .toolbar .select { flex: 1 1 100%; max-width: none; }
+}
+
+/* Listes en cartes sur téléphone (les tableaux de saisie restent des tableaux) */
+@media (max-width: 760px) {
+  .table.table-cartes, .table.table-cartes > tbody, .table.table-cartes > tfoot { display: block; width: 100%; }
+  .table.table-cartes > thead { display: none; }
+  .table.table-cartes > tbody > tr, .table.table-cartes > tfoot > tr { display: block; margin: 10px 12px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--sh-1); }
+  .table.table-cartes > tbody > tr > td, .table.table-cartes > tfoot > tr > td { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px dashed var(--line); text-align: right; white-space: normal; }
+  .table.table-cartes > tbody > tr > td:last-child, .table.table-cartes > tfoot > tr > td:last-child { border-bottom: 0; }
+  .table.table-cartes > tbody > tr > td::before { content: attr(data-label); flex: none; max-width: 45%; text-align: left; font-size: 12px; font-weight: 700; color: var(--muted); }
+  .table.table-cartes > tbody > tr > td[data-label=""]::before { display: none; }
+  .table.table-cartes > tbody > tr > td[data-label=""] { justify-content: flex-end; }
+  .table.table-cartes > tbody > tr > td:first-child { justify-content: flex-start; text-align: left; font-size: 15px; }
+  .table.table-cartes > tbody > tr > td:first-child::before { display: none; }
+  .table.table-cartes > tbody > tr > td[colspan] { justify-content: center; text-align: center; }
+  .table.table-cartes > tbody > tr > td[colspan]::before { display: none; }
+  .table.table-cartes .go { opacity: 1; transform: none; }
+  .table.table-cartes > tbody > tr.click:hover td { background: transparent; }
+  .table-wrap:has(> .table-cartes) { overflow: visible; }
 }

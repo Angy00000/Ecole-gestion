@@ -9,6 +9,7 @@ import { api } from "../lib/api";
 import { ROLES, initiales } from "../lib/format";
 import MotDePasse from "../pages/MotDePasse";
 import SearchPalette from "./SearchPalette";
+import Fil, { useTablesCartes } from "./Fil";
 import Cloche from "./Cloche";
 import BandeauHorsLigne from "./HorsLigne";
 import AnnoncesAngy from "./AnnoncesAngy";
@@ -74,6 +75,7 @@ export function menuVisible(s) {
 export default function Layout() {
   const s = useSession();
   const loc = useLocation();
+  useTablesCartes();
   const [open, setOpen] = useState(false);
   const [mdp, setMdp] = useState(false);
   const [search, setSearch] = useState(false);
@@ -134,7 +136,7 @@ export default function Layout() {
         </header>
         <BandeauHorsLigne />
         <AnnoncesAngy />
-        <main className="content"><Outlet /></main>
+        <main className="content"><Fil /><Outlet /></main>
       </div>
 
       {open && <div className="overlay" style={{ zIndex: 90 }} onClick={() => setOpen(false)} />}
