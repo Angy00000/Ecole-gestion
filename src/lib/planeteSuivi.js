@@ -79,3 +79,25 @@ export async function fichierSuivi({ ecole, suivi, compos, remed, emplois }) {
   if (!wb.worksheets.length) wb.addWorksheet("Vide");
   return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
+
+// Bulletins : récapitulatif Excel d'une ou plusieurs classes pour une période (élèves, notes par matière,
+// total, moyenne, rang, mention, appréciation). Les bulletins eux-mêmes restent ceux du logiciel (PDF).
+const arrondi = (x) => (x == null || Number.isNaN(Number(x)) ? "" : Math.round(Number(x) * 100) / 100);
+export async function fichierBulletins({ ecole, periode, bulletins }) {
+  const { default: ExcelJS } = await import("exceljs");
+  const wb = new ExcelJS.Workbook();
+  for (const b of bulletins) {
+    const ws = wb.addWorksheet(String(b.classe?.nom || "Classe").replace(/[\\/?*[\]:]/g, "-").slice(0, 31), { views: [{ state: "frozen", xSplit: 4, ySplit: 5 }] });
+    const sur = b.matieres.reduce((t, m) => t + (Number(m.bareme) || 0), 0);
+    titre(ws, ecole, `Bulletins · ${b.classe?.nom || ""} · ${periode}`, `${b.classe?.annee || ""} · ${b.stats?.effectif || 0} élève(s) · moyenne de la classe ${arrondi(b.stats?.moyenne)} sur ${b.classe?.bareme || ""}`);
+    entete(ws, 5, ["N°", "Matricule", "Nom", "Prénom", "Sexe", ...b.matieres.map((m) => `${m.nom} (sur ${m.bareme})`), `Total (sur ${sur})`, `Moyenne (sur ${b.classe?.bareme || ""})`, "Rang", "Mention", "Moyenne générale", "Rang général", "Absences", "Retards", "Appréciation", "Décision"],
+      [5, 12, 18, 20, 6, ...b.matieres.map(() => 14), 12, 12, 8, 14, 12, 10, 10, 9, 30, 16]);
+    b.eleves.forEach((e, i) => {
+      ws.getRow(6 + i).values = [i + 1, e.matricule || "", String(e.nom || "").toUpperCase(), e.prenom, e.sexe === "M" ? "G" : e.sexe || "",
+        ...b.matieres.map((_, k) => arrondi(e.lignes?.[k]?.moyenne)), arrondi(e.total), arrondi(e.moyenne), e.rang ?? "", e.mention || "",
+        arrondi(e.moyenne_generale), e.rang_general ?? "", e.absences || 0, e.retards || 0, e.observation || "", e.decision || ""];
+    });
+  }
+  if (!wb.worksheets.length) wb.addWorksheet("Vide");
+  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}

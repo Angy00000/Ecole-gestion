@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { Landmark, LayoutGrid, UserCheck, Building2, Users, Download, AlertTriangle, CheckCircle2, FileSpreadsheet, Save, CalendarDays, BookOpen, ClipboardList, Target } from "lucide-react";
-import { EmploiPl, CahierJournal, Compositions, Remediation, ExportSuivi } from "./PlaneteSuivi";
+import { EmploiPl, CahierJournal, Compositions, Remediation, ExportSuivi, ExportBulletins } from "./PlaneteSuivi";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { PageHead, Spinner, ErrorBox, Field, Input, Select, useToast, Empty } from "../components/ui";
@@ -454,6 +454,8 @@ function Export({ data, cycle }) {
       <ExportFiche data={data} />
       <h3 style={{ margin: "8px 0 0" }}>{data.personnel ? "4" : "3"}. Suivi pédagogique ({cycle === "prescolaire" ? "préscolaire" : "élémentaire"})</h3>
       <ExportSuivi cycle={cycle} ecole={data.fiche?.nom_planete || data.ecole?.nom || ""} />
+      <h3 style={{ margin: "8px 0 0" }}>{data.personnel ? "5" : "4"}. Bulletins ({cycle === "prescolaire" ? "préscolaire" : "élémentaire"})</h3>
+      <ExportBulletins key={cycle} classes={classes} ecole={data.fiche?.nom_planete || data.ecole?.nom || ""} />
     </div>
   );
 }

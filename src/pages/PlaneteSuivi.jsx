@@ -8,7 +8,8 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { Spinner, ErrorBox, Empty, Select, Textarea, useToast } from "../components/ui";
 import { telecharger } from "../lib/planete";
-import { fichierSuivi, ETATS_CAHIER, ETATS_COMPO } from "../lib/planeteSuivi";
+import { fichierSuivi, fichierBulletins, ETATS_CAHIER, ETATS_COMPO } from "../lib/planeteSuivi";
+import { TRIMESTRES } from "../lib/format";
 
 // Différences entre logiciels : page « Cahier de textes » et activation par la direction.
 const LIEN_CAHIER = null;
@@ -397,6 +398,54 @@ export function ExportSuivi({ cycle, ecole }) {
     <div className="card">
       <div className="card-head"><h3>Cahier journal, appel, compositions, remédiation, emplois du temps</h3><button className="btn sm primary" onClick={go} disabled={busy}><Download size={15} />{busy ? "Préparation…" : "Télécharger"}</button></div>
       <div className="card-body small muted">Un fichier Excel avec la semaine en cours (cahier journal, appel, visas), l'avancement des compositions de l'année, les groupes de besoins et l'emploi du temps de chaque classe. PLANETE ne demande pas d'import pour ces rubriques : le fichier sert de trace et pour l'inspection.</div>
+    </div>
+  );
+}
+
+// ── Bulletins (onglet Export) : ceux du logiciel, par classe et par période, en PDF ou en récapitulatif Excel ──
+const libPeriode = (b, n) => b?.reglages?.periodes?.[n - 1]?.libelle || TRIMESTRES[n] || `Période ${n}`;
+export function ExportBulletins({ classes, ecole }) {
+  const toast = useToast();
+  const [cid, setCid] = useState(() => String(classes[0]?.id || ""));
+  const [per, setPer] = useState(1);
+  const [eleve, setEleve] = useState("");
+  const [busy, setBusy] = useState(null);
+  const q = useQuery({ queryKey: ["bulletins", Number(cid), Number(per)], queryFn: () => api.get("/bulletins", { classe_id: cid, trimestre: per }), enabled: !!cid });
+  useEffect(() => { setEleve(""); }, [cid]);
+  const nb = q.data?.nb_compositions || q.data?.reglages?.periodes?.length || 3;
+  const excel = async (toutes) => {
+    setBusy(toutes ? "toutes" : "une");
+    try {
+      const liste = toutes ? await Promise.all(classes.map((c) => api.get("/bulletins", { classe_id: c.id, trimestre: per }))) : [q.data];
+      const b = liste.filter((x) => x?.eleves?.length && x?.matieres?.length);
+      if (!b.length) throw new Error("Aucune note saisie pour cette période dans ces classes.");
+      telecharger(await fichierBulletins({ ecole, periode: libPeriode(b[0], per), bulletins: b }), `Bulletins_${toutes ? "toutes_classes" : String(q.data.classe?.nom || "classe").replace(/[^A-Za-z0-9]+/g, "_")}_P${per}.xlsx`);
+    } catch (e) { toast(e.message, "error"); }
+    setBusy(null);
+  };
+  if (!classes.length) return <div className="card"><Empty title="Aucune classe pour ce cycle" /></div>;
+  const lien = `/bulletins?classe=${cid}&trimestre=${per}${eleve ? `&eleve=${eleve}` : ""}`;
+  const sansNotes = q.data && !q.data.matieres?.length;
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Bulletins</h3></div>
+      <div className="card-body stack" style={{ gap: 12 }}>
+        <div className="grid g3">
+          <label className="small"><span className="muted">Classe</span><Select value={cid} onChange={(e) => setCid(e.target.value)}>{classes.map((c) => <option key={c.id} value={c.id}>{c.nom}</option>)}</Select></label>
+          <label className="small"><span className="muted">Période</span><Select value={per} onChange={(e) => setPer(Number(e.target.value))}>{Array.from({ length: nb }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{libPeriode(q.data, n)}</option>)}</Select></label>
+          <label className="small"><span className="muted">Élève</span><Select value={eleve} onChange={(e) => setEleve(e.target.value)}><option value="">Toute la classe</option>{(q.data?.eleves || []).map((e) => <option key={e.eleve_id} value={e.eleve_id}>{e.nom} {e.prenom}</option>)}</Select></label>
+        </div>
+        {q.isLoading ? <Spinner /> : q.error ? <ErrorBox error={q.error} /> : sansNotes
+          && <div className="alert" style={{ alignItems: "center" }}><AlertTriangle size={18} /><span style={{ flex: 1 }}>Aucune note saisie pour {q.data.classe?.nom} à cette période : ses bulletins seraient vides.</span><Link className="btn sm" to="/notes">Saisir les notes</Link></div>}
+        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+          {q.data && !sansNotes && <>
+            <Link className="btn sm primary" to={lien}><Download size={15} />{eleve ? "Bulletin de l'élève (PDF)" : `Bulletins de la classe (PDF, ${q.data.eleves?.length || 0})`}</Link>
+            <button className="btn sm" onClick={() => excel(false)} disabled={!!busy}><Download size={15} />{busy === "une" ? "Préparation…" : "Récapitulatif Excel de la classe"}</button>
+          </>}
+          <button className="btn sm" onClick={() => excel(true)} disabled={!!busy}><Download size={15} />{busy === "toutes" ? "Préparation…" : "Récapitulatif Excel de toutes les classes"}</button>
+        </div>
+        <p className="small muted" style={{ margin: 0 }}>Les bulletins sont ceux du logiciel, avec ses notes et ses appréciations : la page qui s'ouvre les télécharge en PDF ou les imprime. Le récapitulatif Excel donne, par élève, les notes par matière, la moyenne, le rang, la mention et l'appréciation. PLANETE n'a pas de modèle de bulletin à importer.</p>
+      </div>
     </div>
   );
 }
