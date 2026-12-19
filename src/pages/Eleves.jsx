@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
-import { Search, UserPlus, Download, Users, ChevronLeft, ChevronRight, Utensils, ArrowDownAZ, Printer, IdCard, KeyRound } from "lucide-react";
+import { Search, UserPlus, Download, Users, ChevronLeft, ChevronRight, Utensils, ArrowDownAZ, Printer, IdCard, KeyRound, Upload } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { initiales, age, nombre, fcfa } from "../lib/format";
 import { Select, Spinner, ErrorBox, Empty, PageHead } from "../components/ui";
 import EleveForm from "./EleveForm";
+import ImportEleves from "../components/ImportEleves";
 import { BadgeFormule, formule, FORMULES } from "../components/TarifScolarite";
 
 function useDebounce(v, ms = 300) {
@@ -27,6 +28,7 @@ export default function Eleves() {
   const [sort, setSort] = useState("nom");
   const [page, setPage] = useState(1);
   const [form, setForm] = useState(params.get("nouveau") === "1");
+  const [importer, setImporter] = useState(false);
   const dq = useDebounce(q);
   const limit = 50;
 
@@ -63,6 +65,7 @@ export default function Eleves() {
         {s.peut("eleves.ecrire") && inscrits === "oui" && <button className="btn" onClick={() => nav(`/acces-parents/imprimer${classe ? `?classe=${classe}` : ""}`)}><KeyRound size={17} /><span className="hide-m">Cartes d'accès parents</span></button>}
         {!classe && inscrits === "oui" && <button className="btn" onClick={() => nav("/documents?type=listes")}><Printer size={17} /><span className="hide-m">Imprimer toutes les listes</span></button>}
         <button className="btn" onClick={exporter}><Download size={17} /><span className="hide-m">Exporter en Excel</span></button>
+        {s.peut("eleves.ecrire") && <button className="btn" onClick={() => setImporter(true)} title="Reprendre les élèves d'un ancien logiciel, d'Excel ou de PLANETE"><Upload size={17} /><span className="hide-m">Importer</span></button>}
         {s.peut("eleves.ecrire") && <button className="btn primary" onClick={() => setForm(true)}><UserPlus size={17} />Inscrire un élève</button>}
       </PageHead>
 
@@ -136,6 +139,7 @@ export default function Eleves() {
         )}
       </div>
 
+      {importer && <ImportEleves classes={classes.data || []} onClose={() => setImporter(false)} />}
       {form && <EleveForm onClose={() => { setForm(false); const p = Object.fromEntries(params); delete p.nouveau; setParams(p); }} onSaved={(id, recuId) => { setForm(false); nav(recuId ? `/recus/${recuId}` : `/eleves/${id}`); }} />}
     </>
   );

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, FileText, MessageSquareText } from "lucide-react";
+import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, FileText, MessageSquareText, Upload } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { date, initiales, note, TRIMESTRES, today } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Spinner, ErrorBox, Empty, Confirm, PageHead, useToast } from "../components/ui";
+import ImportNotes from "../components/ImportNotes";
 
 function EvalForm({ classe, trimestre, ev, onClose, onSaved }) {
   const toast = useToast();
@@ -190,6 +191,7 @@ export default function Notes() {
   const [form, setForm] = useState(null);
   const [saisie, setSaisie] = useState(null);
   const [del, setDel] = useState(null);
+  const [importer, setImporter] = useState(false);
   // Toutes les évaluations de la classe : la composition affichée par défaut est la dernière
   // pour laquelle des évaluations existent (1re composition s'il n'y en a encore aucune),
   // au lieu d'une estimation d'après le mois en cours.
@@ -217,11 +219,12 @@ export default function Notes() {
           <button className={vue === "evaluations" ? "on" : ""} onClick={() => set("vue", "evaluations")}><ClipboardList size={16} />Évaluations</button>
           <button className={vue === "bulletins" ? "on" : ""} onClick={() => set("vue", "bulletins")}><Trophy size={16} />Classement et bulletins</button>
         </div>
+        {peut && vue === "evaluations" && !!classes.data?.length && <button className="btn" onClick={() => setImporter(true)} title="Reprendre les notes de l'ancien logiciel"><Upload size={17} /><span className="hide-m">Importer des notes</span></button>}
         {peut && vue === "evaluations" && classe && <button className="btn primary" onClick={() => setForm("new")}><Plus size={17} />Nouvelle évaluation</button>}
       </PageHead>
 
       {classes.isLoading ? <Spinner /> : !notables.length ? (
-        <div className="card"><Empty icon={BookOpen} title="Aucune matière configurée">Ajoutez les matières des classes depuis « Classes et tarifs ».</Empty></div>
+        <div className="card"><Empty icon={BookOpen} title="Aucune matière configurée" action={peut && !!classes.data?.length && <button className="btn" onClick={() => setImporter(true)}><Upload size={16} />Importer les notes de l'ancien logiciel</button>}>Ajoutez les matières des classes depuis « Classes et tarifs », ou importez un relevé de notes : les matières sont créées avec.</Empty></div>
       ) : <>
         <div className="row" style={{ flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
           <div className="class-tabs" style={{ flex: 1, padding: 0 }}>
@@ -258,6 +261,7 @@ export default function Notes() {
         )}
       </>}
       {form && classe && <EvalForm classe={classe} trimestre={trimestre} ev={form === "new" ? null : form} onClose={() => setForm(null)} onSaved={(r) => { setForm(null); if (form === "new") setSaisie(r.id); }} />}
+      {importer && <ImportNotes classes={classes.data || []} classeActuelle={classe} trimestre={trimestre} onClose={() => setImporter(false)} />}
       {saisie && <Saisie evaluationId={saisie} onClose={() => setSaisie(null)} />}
       {del && <Confirm danger title="Supprimer cette évaluation ?" confirmLabel="Supprimer" message="Toutes les notes saisies pour cette évaluation seront effacées." onConfirm={supprimer} onClose={() => setDel(null)} />}
     </>

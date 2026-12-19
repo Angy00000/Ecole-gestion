@@ -755,6 +755,98 @@ route("POST", "/eleves", async (ctx) => {
   return r;
 });
 
+// ── Import d'élèves depuis l'ancien logiciel (fichier Excel / CSV ou modèle PLANETE, lu et vérifié à l'écran) ──
+// verifier: true → rien n'est écrit, chaque ligne revient avec ses erreurs et ses doublons (fichier ou école).
+// Sinon : les lignes sans erreur sont inscrites en une seule fois ; un doublon n'est importé que s'il est confirmé.
+const TYPES_ELEVE = { date_naissance: "date", extrait_naissance: "boolean", prescolaire: "boolean", langue: "integer", orphelin: "integer", handicap: "integer", motif_entree: "integer", statut_planete: "integer" };
+const IMPORT_MAX = 3000;
+route("POST", "/eleves/import", async (ctx) => {
+  exige(ctx, "eleves.ecrire");
+  const brut = Array.isArray(ctx.body?.lignes) ? ctx.body.lignes : [];
+  if (!brut.length) fail(400, "Aucun élève à importer.");
+  if (brut.length > IMPORT_MAX) fail(400, `${brut.length} lignes : importez au plus ${IMPORT_MAX} élèves à la fois (un fichier par cycle, par exemple).`);
+  const annee = await anneeCourante(ctx.body.annee_id);
+  if (!annee) fail(400, "Aucune année scolaire active : activez l'année en cours dans les paramètres.");
+  const type = ctx.body.type_inscription === "reinscription" ? "reinscription" : "nouvelle";
+  const classes = new Map((await q("select id, nom from app.classes where annee_id=$1", [annee])).map((c) => [c.id, c.nom]));
+  const isoOk = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)) && d >= "1950-01-01" && d <= new Date().toISOString().slice(0, 10);
+  const lignes = await Promise.all(brut.map(async (l, i) => {
+    const erreurs = [];
+    let e = {};
+    try { e = await verifElevePl(pick(l?.eleve || {}, COLS_ELEVE)); } catch (x) { erreurs.push(x.message); e = await sansV12(pick(l?.eleve || {}, COLS_ELEVE.filter((c) => !PL.CHAMPS_ELEVE.includes(c))), "eleves"); }
+    delete e.statut;
+    for (const [k, v] of Object.entries(e)) if (typeof v === "string") e[k] = v.replace(/\s+/g, " ").trim().slice(0, 300) || null;
+    e.nom = e.nom ? e.nom.toUpperCase() : null;
+    if (!e.nom) erreurs.push("nom manquant");
+    if (!e.prenom) erreurs.push("prénom manquant");
+    if (e.sexe && !["M", "F"].includes(e.sexe)) e.sexe = null;
+    if (!e.sexe) erreurs.push("sexe manquant");
+    if (e.date_naissance && !isoOk(e.date_naissance)) { erreurs.push("date de naissance invalide"); }
+    const classe_id = Number(l?.classe_id) || null;
+    if (!classe_id) erreurs.push("classe à choisir");
+    else if (!classes.has(classe_id)) erreurs.push("classe inconnue pour cette année");
+    const matricule = String(l?.eleve?.matricule ?? "").replace(/\s+/g, " ").trim().slice(0, 30) || null;
+    return { i, e, classe_id, matricule, erreurs, confirmer: !!l?.confirmer_doublon };
+  }));
+  // Doublons dans le fichier (même nom et prénom, même date si connue des deux côtés) et matricules répétés.
+  const cleNom = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const vus = new Map(), mats = new Map();
+  for (const l of lignes) {
+    const k = `${cleNom(l.e.nom)}|${cleNom(l.e.prenom)}`;
+    if (l.e.nom && l.e.prenom) {
+      const avant = (vus.get(k) || []).find((x) => !x.e.date_naissance || !l.e.date_naissance || x.e.date_naissance === l.e.date_naissance);
+      if (avant) l.doublon_fichier = avant.i;
+      vus.set(k, [...(vus.get(k) || []), l]);
+    }
+    if (l.matricule) { const m = l.matricule.toUpperCase(); if (mats.has(m)) l.erreurs.push(`matricule ${l.matricule} répété dans le fichier`); else mats.set(m, l.i); }
+  }
+  // Doublons avec les élèves déjà enregistrés, et matricules déjà pris.
+  const cherche = lignes.filter((l) => l.e.nom && l.e.prenom).map((l) => ({ i: l.i, nom: l.e.nom, prenom: l.e.prenom, dn: l.e.date_naissance || null }));
+  const [deja, pris] = await tx([
+    [`select distinct on (x.i) x.i, e.id, e.matricule, e.nom, e.prenom, c.nom as classe
+      from jsonb_to_recordset($1::jsonb) as x(i int, nom text, prenom text, dn date)
+      join app.eleves e on ${NORM("e.nom")} = ${NORM("x.nom")} and ${NORM("e.prenom")} = ${NORM("x.prenom")}
+        and (e.date_naissance is null or x.dn is null or e.date_naissance = x.dn)
+      left join app.inscriptions i on i.eleve_id=e.id and i.annee_id=$2 left join app.classes c on c.id=i.classe_id
+      order by x.i, (i.id is not null) desc`, [JSON.stringify(cherche), annee]],
+    ["select matricule from app.eleves where upper(matricule) in (select jsonb_array_elements_text($1::jsonb))", [JSON.stringify([...mats.keys()])]],
+  ]);
+  const dejaPar = new Map(deja.map((d) => [d.i, d]));
+  const prisSet = new Set(pris.map((p) => String(p.matricule).toUpperCase()));
+  for (const l of lignes) {
+    const d = dejaPar.get(l.i);
+    if (d) l.doublon = { eleve_id: d.id, matricule: d.matricule, classe: d.classe || null, nom: `${d.prenom} ${d.nom}` };
+    if (l.matricule && prisSet.has(l.matricule.toUpperCase())) l.erreurs.push(`matricule ${l.matricule} déjà utilisé à l'école`);
+  }
+  const etat = (l) => (l.erreurs.length ? "erreur" : (l.doublon || l.doublon_fichier != null) && !l.confirmer ? "doublon" : "ok");
+  const resultat = lignes.map((l) => ({ i: l.i, etat: etat(l), erreurs: l.erreurs, doublon: l.doublon || null, doublon_fichier: l.doublon_fichier ?? null }));
+  if (ctx.body.verifier) return { lignes: resultat, a_importer: resultat.filter((r) => r.etat === "ok").length };
+
+  const aFaire = lignes.filter((l) => etat(l) === "ok");
+  if (!aFaire.length) return { importes: 0, lignes: resultat };
+  // Matricules : celui de l'ancien logiciel s'il est libre, sinon la suite de l'école (2026-001, 2026-002…).
+  const pref = (await one("select extract(year from debut)::int as an from app.annees where id=$1", [annee])).an;
+  let n = Number(String(await prochainMatricule(annee)).split("-")[1]);
+  const utilises = new Set([...mats.keys()]);
+  for (const l of aFaire) {
+    if (!l.matricule) { let m; do { m = `${pref}-${String(n++).padStart(3, "0")}`; } while (utilises.has(m.toUpperCase())); l.matricule = m; utilises.add(m.toUpperCase()); }
+  }
+  const cols = [...new Set(aFaire.flatMap((l) => Object.keys(l.e)))].filter((c) => COLS_ELEVE.includes(c) && c !== "statut");
+  const def = ["n int", "matricule text", "classe_id int", ...cols.map((c) => `${c} ${TYPES_ELEVE[c] || "text"}`)].join(", ");
+  const data = aFaire.map((l, k) => ({ n: k, matricule: l.matricule, classe_id: l.classe_id, ...Object.fromEntries(cols.map((c) => [c, l.e[c] ?? (c === "bulletin_naissance" || c === "prescolaire" ? false : null)])) }));
+  const coursSoir = true; // comme l'inscription à la main dans cette école
+  const [r] = await tx([[
+    `with src as (select * from jsonb_to_recordset($1::jsonb) as x(${def})),
+     e as (insert into app.eleves (matricule, ${cols.join(", ")}) select matricule, ${cols.join(", ")} from src order by n returning id, matricule),
+     i as (insert into app.inscriptions (eleve_id, annee_id, classe_id, type, cantine, date_inscription, gratuit, inscription_offerte, uniforme, tenue_sport, reduction_inscription, cours_soir)
+           select e.id, $2, src.classe_id, $3, false, current_date, false, false, false, false, 0, $4 from e join src on src.matricule = e.matricule returning id)
+     select (select count(*) from e)::int as eleves, (select count(*) from i)::int as inscriptions`,
+    [JSON.stringify(data), annee, type, coursSoir]]]);
+  await journal(ctx, "import", "eleve", null, { nombre: r[0]?.eleves || 0, annee_id: annee });
+  const faits = new Set(aFaire.map((l) => l.i));
+  return { importes: r[0]?.eleves || 0, lignes: resultat.map((x) => (faits.has(x.i) ? { ...x, etat: "importe" } : x)) };
+});
+
 route("PUT", "/eleves/:id", async (ctx) => {
   exige(ctx, "eleves.ecrire");
   await verifierEleve(ctx, ctx.params.id);
@@ -3229,6 +3321,112 @@ const calculerBulletins = async (classe_id, tri) => {
       sur_total: surCour.reduce((t, x) => t + x, 0) },
   };
 };
+// Texte court d'une saisie (espaces resserrés, longueur limitée).
+const texteImport = (x, n = 80) => String(x ?? "").replace(/\s+/g, " ").replace(/—/g, "-").trim().slice(0, n);
+// ── Import des notes d'un ancien logiciel (relevé Excel / CSV lu et vérifié à l'écran) ──
+// Une évaluation par matière (« Reprise de l'ancien logiciel », du type et de la période choisis), puis les notes.
+// Réimporter le même relevé met à jour ses propres notes (après confirmation si elles changent), sans doublon ; les autres évaluations
+// ne sont jamais touchées, et une appréciation déjà écrite est gardée. Rien n'est écrit si une note est invalide.
+route("POST", "/notes/import", async (ctx) => {
+  exige(ctx, "pedagogie.ecrire");
+  const b = ctx.body || {};
+  requis(b, [["classe_id", "La classe"], ["trimestre", "La période"]]);
+  const classe_id = Number(b.classe_id);
+  await verifierClasse(ctx, classe_id);
+  const classe = await one("select id, nom, titulaire_id, bareme from app.classes where id=$1", [classe_id]);
+  if (!classe) fail(404, "Classe introuvable.");
+  const tri = Number(b.trimestre);
+  if (!Number.isInteger(tri) || tri < 1 || tri > NB_COMPOS) fail(400, "Période invalide.");
+  const type = b.type === "devoir" ? "devoir" : "composition";
+  const bareme = Number(b.bareme);
+  if (!Number.isInteger(bareme) || bareme < 1 || bareme > 100) fail(400, "« Notes sur » doit être un nombre entier entre 1 et 100.");
+  const libelle = texteImport(b.libelle, 60) || "Reprise de l'ancien logiciel";
+  const mats = (Array.isArray(b.matieres) ? b.matieres : []).filter((m) => m && (m.matiere_id || texteImport(m.nouvelle, 120)));
+  if (!mats.length) fail(400, "Choisissez au moins une matière à importer.");
+  if (mats.some((m) => !m.matiere_id) && !peut(ctx.user, "classes.ecrire")) fail(403, "Créer une matière demande le droit de modifier les classes : choisissez une matière existante.");
+  const existantes = await q("select id, nom from app.matieres where classe_id=$1", [classe_id]);
+  for (const m of mats) {
+    if (m.matiere_id) {
+      if (!existantes.some((x) => x.id === Number(m.matiere_id))) fail(400, "Une matière choisie n'appartient pas à cette classe.");
+    }
+  }
+  const inscrits = new Set((await q("select id from app.inscriptions where classe_id=$1 and statut='active'", [classe_id])).map((r) => r.id));
+  const lignes = (Array.isArray(b.lignes) ? b.lignes : []).filter((l) => l && inscrits.has(Number(l.inscription_id)));
+  if (!lignes.length) fail(400, "Aucun élève de la classe reconnu dans le relevé.");
+  const erreurs = [];
+  const parMat = new Map(mats.map((m) => [String(m.cle), []]));
+  const deja = new Set();
+  for (const l of lignes) {
+    const id = Number(l.inscription_id);
+    if (deja.has(id)) { erreurs.push(`un élève apparaît deux fois (ligne ${l.ligne || "?"})`); continue; }
+    deja.add(id);
+    for (const m of mats) {
+      const v = l.notes?.[m.cle];
+      if (v === undefined || v === null || v === "") continue;
+      if (v === "abs") { parMat.get(String(m.cle)).push({ inscription_id: id, note: null, absent: true }); continue; }
+      const x = Number(String(v).replace(",", "."));
+      if (!isFinite(x) || x < 0 || x > bareme) { erreurs.push(`ligne ${l.ligne || "?"}, ${texteImport(m.cle, 40)} : ${texteImport(v, 12)} n'est pas une note sur ${bareme}`); continue; }
+      parMat.get(String(m.cle)).push({ inscription_id: id, note: Math.round(x * 100) / 100, absent: false });
+    }
+  }
+  if (erreurs.length) fail(400, `${erreurs.length} note(s) à corriger : ${erreurs.slice(0, 5).join(" ; ")}${erreurs.length > 5 ? "…" : ""}`, { erreurs });
+  const nbNotes = [...parMat.values()].reduce((t, l) => t + l.length, 0);
+  const apps = lignes.filter((l) => texteImport(l.observation, 500) || texteImport(l.decision, 80));
+  // Notes déjà importées par une reprise précédente (même classe, période, type, barème) qui changeraient : jamais remplacées sans confirmation.
+  const evsAvant = await q("select id, matiere_id from app.evaluations where classe_id=$1 and trimestre=$2 and type=$3 and libelle=$4 and bareme=$5", [classe_id, tri, type, libelle, bareme]);
+  let remplacees = 0;
+  if (evsAvant.length) {
+    const avant = await q("select evaluation_id, inscription_id, note, absent from app.notes where evaluation_id = any($1::int[]) and (note is not null or absent)", [`{${evsAvant.map((e) => e.id).join(",")}}`]);
+    const parEv = new Map(evsAvant.map((e) => [e.matiere_id, e.id]));
+    const cle = (ev, i) => `${ev}|${i}`;
+    const ex = new Map(avant.map((n) => [cle(n.evaluation_id, n.inscription_id), n]));
+    for (const m of mats) {
+      const mid = m.matiere_id ? Number(m.matiere_id) : existantes.find((x) => x.nom.toLowerCase() === texteImport(m.nouvelle, 120).toLowerCase())?.id;
+      const ev = mid && parEv.get(mid);
+      if (!ev) continue;
+      for (const n of parMat.get(String(m.cle))) {
+        const a = ex.get(cle(ev, n.inscription_id));
+        if (a && (!!a.absent !== n.absent || (a.note == null ? null : Number(a.note)) !== n.note)) remplacees++;
+      }
+    }
+  }
+  if (b.verifier) return { notes: nbNotes, eleves: lignes.length, appreciations: apps.length, remplacees };
+  if (remplacees && !b.remplacer) fail(409, `${remplacees} note(s) déjà importée(s) pour cette période seraient remplacées : confirmez pour les remplacer.`, { remplacees });
+  // Matières à créer (même « sur » que le relevé), puis évaluations, puis notes : le tout d'un seul coup.
+  const nouvelles = mats.filter((m) => !m.matiere_id).map((m) => texteImport(m.nouvelle, 120));
+  const idMat = new Map(mats.filter((m) => m.matiere_id).map((m) => [String(m.cle), Number(m.matiere_id)]));
+  if (nouvelles.length) {
+    const r = await q(`with x as (select n, ord from jsonb_array_elements_text($2::jsonb) with ordinality as t(n, ord)),
+        base as (select coalesce(max(ordre), 0) as o from app.matieres where classe_id=$1)
+      insert into app.matieres (classe_id, nom, coefficient, bareme, ordre, enseignant_id)
+      select $1, x.n, 1, $3, base.o + x.ord * 10, $4 from x, base
+      where not exists (select 1 from app.matieres m where m.classe_id = $1 and lower(m.nom) = lower(x.n))`, [classe_id, JSON.stringify([...new Set(nouvelles)]), bareme, classe.titulaire_id]);
+    void r;
+    const toutes = await q("select id, nom from app.matieres where classe_id=$1", [classe_id]);
+    for (const m of mats.filter((x) => !x.matiere_id)) {
+      const t = toutes.find((x) => x.nom.toLowerCase() === texteImport(m.nouvelle, 120).toLowerCase());
+      if (t) idMat.set(String(m.cle), t.id);
+    }
+  }
+  const evals = [];
+  for (const m of mats) {
+    const mid = idMat.get(String(m.cle));
+    if (!mid || !parMat.get(String(m.cle)).length) continue;
+    let ev = await one("select id from app.evaluations where classe_id=$1 and matiere_id=$2 and trimestre=$3 and type=$4 and libelle=$5 and bareme=$6 order by id limit 1", [classe_id, mid, tri, type, libelle, bareme]);
+    if (!ev) ev = await one("insert into app.evaluations (classe_id, matiere_id, trimestre, type, libelle, bareme, created_by) values ($1,$2,$3,$4,$5,$6,$7) returning id", [classe_id, mid, tri, type, libelle, bareme, ctx.user.id]);
+    evals.push([`insert into app.notes (evaluation_id, inscription_id, note, absent, updated_at)
+        select $1, x.inscription_id, x.note, x.absent, now() from jsonb_to_recordset($2::jsonb) as x(inscription_id int, note numeric, absent boolean)
+        on conflict (evaluation_id, inscription_id) do update set note=excluded.note, absent=excluded.absent, updated_at=now()`, [ev.id, JSON.stringify(parMat.get(String(m.cle)))]]);
+  }
+  if (apps.length) evals.push([`insert into app.appreciations (inscription_id, trimestre, observation, decision)
+      select x.i, $2, nullif(x.o, ''), nullif(x.d, '') from jsonb_to_recordset($1::jsonb) as x(i int, o text, d text)
+      on conflict (inscription_id, trimestre) do update set observation=coalesce(app.appreciations.observation, excluded.observation), decision=coalesce(app.appreciations.decision, excluded.decision)`,
+    [JSON.stringify(apps.map((l) => ({ i: Number(l.inscription_id), o: texteImport(l.observation, 500), d: texteImport(l.decision, 80) }))), tri]]);
+  if (evals.length) await tx(evals);
+  await journal(ctx, "import_notes", "classe", classe_id, { classe: classe.nom, trimestre: tri, notes: nbNotes, matieres: evals.length - (apps.length ? 1 : 0) });
+  return { ok: true, notes: nbNotes, eleves: lignes.length, matieres: mats.length, appreciations: apps.length };
+});
+
 route("PUT", "/appreciations", async (ctx) => {
   exige(ctx, "pedagogie.ecrire");
   const { inscription_id, trimestre, observation, decision } = ctx.body;

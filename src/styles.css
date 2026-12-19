@@ -1630,6 +1630,12 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 .imp-bloc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .imp-bloc-head .badge { display: inline-flex; align-items: center; gap: 4px; }
 .imp-table td { padding: 6px 8px; vertical-align: top; }
+.imp-grille td { padding: 6px 8px; vertical-align: top; }
+.imp-grille th { padding: 8px; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.imp-grille .select, .imp-grille .input { height: 36px; font-size: 13px; min-width: 0; }
+.imp-grille tr.muted td { opacity: 0.6; }
+.imp-grille tr.a-voir td { background: var(--gold-50); }
+.imp-grille tr.a-voir td:first-child { box-shadow: inset 3px 0 0 var(--amber, #f2c14e); }
 .imp-table th { padding: 8px; }
 .imp-table .select, .imp-table .input { height: 36px; font-size: 13px; min-width: 0; }
 .imp-table td:nth-child(1) .select { width: 110px; }
