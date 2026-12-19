@@ -285,3 +285,118 @@ export const personnelFormatPlanete = (rows, ref) => {
     },
   };
 };
+
+// ═══ Suivi pédagogique (écrans Emploi du temps, Cahier journal, Compositions, Remédiation de PLANETE) ═══
+// Tout part de ce que l'école saisit déjà : emploi du temps, appel, absences, cahier de textes, notes.
+
+const iso = (d) => d.toISOString().slice(0, 10);
+// Semaine de classe (lundi → vendredi) qui contient la date donnée.
+export const semaineDe = (date) => {
+  const d = new Date(`${/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) ? date : iso(new Date())}T12:00:00Z`);
+  const dow = (d.getUTCDay() + 6) % 7; // 0 = lundi
+  const lundi = new Date(d); lundi.setUTCDate(d.getUTCDate() - dow);
+  const jours = [0, 1, 2, 3, 4].map((i) => { const x = new Date(lundi); x.setUTCDate(lundi.getUTCDate() + i); return iso(x); });
+  return { lundi: jours[0], vendredi: jours[4], jours };
+};
+
+// Durée d'un créneau en minutes ("08:00" → "09:30" = 90).
+export const minutes = (de, a) => {
+  const m = (t) => { const [h, mn] = String(t || "").split(":").map(Number); return h * 60 + (mn || 0); };
+  return Math.max(0, m(a) - m(de));
+};
+
+// Cahier journal : par classe, activités prévues (emploi du temps) et renseignées (cahier de textes),
+// appel de chaque jour, absences, visa du directeur. Règle de PLANETE : une semaine se vise une fois remplie.
+export const suiviCahier = ({ classes, creneaux, cahier, appels, absences, visas, effectifs, semaine, aujourdhui }) => {
+  const ecoules = semaine.jours.filter((j) => j <= aujourdhui);
+  const lignes = classes.map((c) => {
+    const cr = creneaux.filter((t) => t.classe_id === c.id && t.jour >= 1 && t.jour <= 5);
+    const prevues = cr.length;
+    const ct = cahier.filter((x) => x.classe_id === c.id);
+    const renseignees = Math.min(prevues || ct.length, ct.length);
+    const appel = semaine.jours.map((j) => appels.some((x) => x.classe_id === c.id && x.date === j));
+    const visa = visas.find((v) => v.classe_id === c.id) || null;
+    const etat = visa ? "visee" : !ct.length ? "non_commencee" : "a_viser";
+    const derniere = ct.reduce((m, x) => (x.saisi_le > m ? x.saisi_le : m), "") || null;
+    return {
+      id: c.id, nom: c.nom, niveau: c.niveau, enseignant: c.enseignant || null, effectif: effectifs.get(c.id) || 0,
+      prevues, renseignees, taux: prevues ? Math.round((renseignees / prevues) * 100) : 0, sans_emploi: !prevues,
+      appel, appels_faits: appel.filter((x, i) => x && semaine.jours[i] <= aujourdhui).length,
+      appel_incomplet: ecoules.some((j) => !appels.some((x) => x.classe_id === c.id && x.date === j)),
+      absences: absences.filter((a) => a.classe_id === c.id && a.type !== "retard").length,
+      retards: absences.filter((a) => a.classe_id === c.id && a.type === "retard").length,
+      derniere_saisie: derniere, visa, etat,
+    };
+  });
+  const prevues = lignes.reduce((s, l) => s + l.prevues, 0), renseignees = lignes.reduce((s, l) => s + l.renseignees, 0);
+  const appelsAttendus = lignes.length * ecoules.length, appelsFaits = lignes.reduce((s, l) => s + l.appels_faits, 0);
+  // Taux de présence : sur les jours où l'appel a été fait, élèves présents / élèves attendus.
+  const presences = lignes.reduce((s, l) => s + l.appels_faits * l.effectif, 0);
+  const absJour = lignes.reduce((s, l) => s + l.absences, 0);
+  return {
+    semaine, jours_ecoules: ecoules.length, lignes,
+    totaux: {
+      classes: lignes.length, commencees: lignes.filter((l) => l.renseignees > 0).length,
+      a_viser: lignes.filter((l) => l.etat === "a_viser").length, visees: lignes.filter((l) => l.etat === "visee").length,
+      non_commencees: lignes.filter((l) => l.etat === "non_commencee").length,
+      prevues, renseignees, taux: prevues ? Math.round((renseignees / prevues) * 100) : 0,
+      appels_faits: appelsFaits, appels_attendus: appelsAttendus,
+      taux_presence: presences ? Math.max(0, Math.round(((presences - absJour) / presences) * 1000) / 10) : null,
+      absences: absJour, retards: lignes.reduce((s, l) => s + l.retards, 0),
+      appel_incomplet: lignes.filter((l) => l.appel_incomplet).length,
+      sans_emploi: lignes.filter((l) => l.sans_emploi).length,
+    },
+  };
+};
+
+// Compositions : avancement de la saisie des notes (complète / partielle / en attente) et prochaines évaluations.
+export const suiviCompositions = ({ evaluations, effectifs, aujourdhui }) => {
+  const evs = evaluations.map((e) => {
+    const effectif = effectifs.get(e.classe_id) || 0;
+    const saisies = Number(e.saisies) || 0;
+    const a_venir = e.date_eval > aujourdhui;
+    const etat = a_venir ? "a_venir" : effectif && saisies >= effectif ? "complete" : saisies > 0 ? "partielle" : "en_attente";
+    return { ...e, effectif, saisies, etat };
+  });
+  const passees = evs.filter((e) => e.etat !== "a_venir");
+  const n = (k) => passees.filter((e) => e.etat === k).length;
+  return {
+    evaluations: evs,
+    totaux: {
+      planifiees: evs.length, en_attente: n("en_attente"), partielles: n("partielle"), completes: n("complete"),
+      a_venir: evs.filter((e) => e.etat === "a_venir").length,
+      pct_completes: passees.length ? Math.round((n("complete") / passees.length) * 100) : 0,
+    },
+  };
+};
+
+// Remédiation : test de positionnement en lecture et en mathématiques, puis groupes de besoins.
+// Niveaux de l'approche « enseigner au bon niveau » utilisée dans les écoles du Sénégal.
+export const DOMAINES_REMEDIATION = { lecture: "Lecture", maths: "Mathématiques" };
+export const NIVEAUX_REMEDIATION = {
+  lecture: [["debutant", "Débutant"], ["lettre", "Lettre"], ["mot", "Mot"], ["paragraphe", "Paragraphe"], ["histoire", "Histoire"]],
+  maths: [["debutant", "Débutant"], ["chiffre", "Nombres à 1 chiffre"], ["nombre", "Nombres à 2 chiffres"], ["addition", "Addition"], ["soustraction", "Soustraction"], ["multiplication", "Multiplication"], ["division", "Division"]],
+};
+export const PERIODES_REMEDIATION = { debut: "Test de début", milieu: "Test de mi-parcours", fin: "Test de fin" };
+export const positionnementValide = (x) => {
+  const domaine = String(x?.domaine || ""), periode = String(x?.periode || "debut");
+  if (!DOMAINES_REMEDIATION[domaine]) return "Domaine : lecture ou mathématiques.";
+  if (!PERIODES_REMEDIATION[periode]) return "Test : début, mi-parcours ou fin.";
+  if (x.niveau != null && !NIVEAUX_REMEDIATION[domaine].some(([k]) => k === x.niveau)) return "Niveau inconnu pour ce domaine.";
+  return null;
+};
+// Groupes de besoins : élèves regroupés par niveau atteint, par domaine (le dernier test saisi compte).
+export const groupesBesoins = (rows) => {
+  const out = {};
+  for (const [d, niveaux] of Object.entries(NIVEAUX_REMEDIATION)) {
+    const dernier = new Map();
+    for (const r of rows.filter((x) => x.domaine === d)) {
+      const ordre = Object.keys(PERIODES_REMEDIATION).indexOf(r.periode);
+      const prev = dernier.get(r.eleve_id);
+      if (!prev || ordre > prev.ordre) dernier.set(r.eleve_id, { ...r, ordre });
+    }
+    const vals = [...dernier.values()];
+    out[d] = { testes: vals.length, groupes: niveaux.map(([k, l]) => ({ niveau: k, libelle: l, eleves: vals.filter((v) => v.niveau === k).map((v) => ({ id: v.eleve_id, prenom: v.prenom, nom: v.nom, classe: v.classe })) })) };
+  }
+  return out;
+};

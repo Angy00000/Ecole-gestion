@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
-import { Landmark, LayoutGrid, UserCheck, Building2, Users, Download, AlertTriangle, CheckCircle2, FileSpreadsheet, Save } from "lucide-react";
+import { Landmark, LayoutGrid, UserCheck, Building2, Users, Download, AlertTriangle, CheckCircle2, FileSpreadsheet, Save, CalendarDays, BookOpen, ClipboardList, Target } from "lucide-react";
+import { EmploiPl, CahierJournal, Compositions, Remediation, ExportSuivi } from "./PlaneteSuivi";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { PageHead, Spinner, ErrorBox, Field, Input, Select, useToast, Empty } from "../components/ui";
@@ -451,11 +452,14 @@ function Export({ data, cycle }) {
       {data.personnel && <><h3 style={{ margin: "8px 0 0" }}>2. Personnel (même fichier que l'export « Personnel » de PLANETE)</h3><ExportPersonnel /></>}
       <h3 style={{ margin: "8px 0 0" }}>{data.personnel ? "3" : "2"}. Fiche école</h3>
       <ExportFiche data={data} />
+      <h3 style={{ margin: "8px 0 0" }}>{data.personnel ? "4" : "3"}. Suivi pédagogique ({cycle === "prescolaire" ? "préscolaire" : "élémentaire"})</h3>
+      <ExportSuivi cycle={cycle} ecole={data.fiche?.nom_planete || data.ecole?.nom || ""} />
     </div>
   );
 }
 
-const ONGLETS = [["apercu", "Vue d'ensemble", LayoutGrid], ["eleves", "Compléter les élèves", UserCheck], ["fiche", "Fiche école", Building2], ["personnel", "Personnel", Users], ["export", "Export PLANETE", Download]];
+const ONGLETS = [["apercu", "Vue d'ensemble", LayoutGrid], ["eleves", "Compléter les élèves", UserCheck], ["fiche", "Fiche école", Building2], ["personnel", "Personnel", Users],
+  ["emploi", "Emploi du temps", CalendarDays], ["cahier", "Cahier journal", BookOpen], ["compos", "Compositions", ClipboardList], ["remediation", "Remédiation", Target], ["export", "Export PLANETE", Download]];
 
 // Première utilisation : la direction active PLANETE une fois (ajout des informations PLANETE, sans toucher aux données).
 function Activer() {
@@ -480,7 +484,7 @@ export default function Planete() {
   const cycle = params.get("cycle") === "prescolaire" ? "prescolaire" : "elementaire";
   const setCycle = (c) => setParams((p) => { const x = new URLSearchParams(p); x.set("cycle", c); x.delete("classe"); return x; });
   const { data, isLoading, error } = useQuery({ queryKey: ["planete", "synthese", cycle], queryFn: () => api.get("/planete", { cycle }) });
-  const parCycle = ["apercu", "eleves", "export"].includes(onglet);
+  const parCycle = ["apercu", "eleves", "export", "emploi", "cahier", "compos", "remediation"].includes(onglet);
   return (
     <>
       <PageHead title="PLANETE" sub={data ? `Préparer la déclaration de l'école sur PLANETE 3 · ${data.annee?.libelle || ""}` : "Préparer la déclaration de l'école sur PLANETE 3"}>
@@ -501,6 +505,10 @@ export default function Planete() {
           {onglet === "eleves" && (data.classes.length ? <Completer key={cycle} classes={data.classes} /> : <Empty icon={Users} title={cycle === "prescolaire" ? "Aucune classe de préscolaire cette année" : "Aucune classe d'élémentaire cette année"} />)}
           {onglet === "fiche" && <Fiche key={JSON.stringify(data.fiche)} data={data} />}
           {onglet === "personnel" && <Personnel p={data.personnel} />}
+          {onglet === "emploi" && <EmploiPl key={cycle} cycle={cycle} />}
+          {onglet === "cahier" && <CahierJournal key={cycle} cycle={cycle} />}
+          {onglet === "compos" && <Compositions key={cycle} cycle={cycle} />}
+          {onglet === "remediation" && <Remediation key={cycle} cycle={cycle} />}
           {onglet === "export" && <Export data={data} cycle={cycle} />}
         </>
       )}
