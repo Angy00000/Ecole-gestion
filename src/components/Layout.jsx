@@ -11,6 +11,7 @@ import MotDePasse from "../pages/MotDePasse";
 import SearchPalette from "./SearchPalette";
 import Cloche from "./Cloche";
 import BandeauHorsLigne from "./HorsLigne";
+import AnnoncesAngy from "./AnnoncesAngy";
 
 const NAV = [
   { to: "/", label: "Tableau de bord", icon: LayoutDashboard, end: true },
@@ -126,6 +127,7 @@ export default function Layout() {
           </button>
         </header>
         <BandeauHorsLigne />
+        <AnnoncesAngy />
         <main className="content"><Outlet /></main>
       </div>
 

@@ -1703,3 +1703,10 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
   .eval-li .grow span { font-size: 12px; }
   .eval-li .btn.icon { width: 30px; height: 30px; }
 }
+
+/* Annonces d'Angy Company (console Easy School) */
+.annonce-angy { display: flex; align-items: flex-start; gap: 10px; padding: 11px 18px; font-size: 13.5px; background: var(--teal-50, #eef6f7); color: var(--teal-800, var(--teal, #123f4a)); border-bottom: 1px solid var(--teal-100, #dcecef); }
+.annonce-angy.important { background: var(--gold-50, #fff6dc); color: var(--gold-ink, #7a5500); border-bottom-color: var(--gold, #f2c14e); }
+.annonce-angy > div { flex: 1; white-space: pre-line; } .annonce-angy strong { margin-right: 6px; }
+.annonce-angy-de { display: block; font-size: 11.5px; opacity: .7; margin-top: 2px; }
+.annonce-angy button { background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; opacity: .7; } .annonce-angy button:hover { opacity: 1; }

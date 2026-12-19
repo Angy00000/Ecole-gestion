@@ -167,7 +167,7 @@ const ESPACE_PROF = new Set(["GET /auth/me", "POST /auth/password", "GET /bootst
   "GET /evaluations/:id/notes", "PUT /evaluations/:id/notes", "GET /bulletins", "PUT /appreciations", "GET /appel", "PUT /appel",
   "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi",
   "GET /reunions", "GET /reunions/:id", "GET /reunion-actions", "PUT /reunion-actions/:id",
-  "GET /annonces", "GET /annonces/non-lues", "POST /annonces/:id/lu"]);
+  "GET /annonces", "GET /annonces/non-lues", "POST /annonces/:id/lu", "GET /annonces-angy"]);
 const espaceProf = (u) => !!u?.classe_seule && u.role !== "admin";
 const exige = (ctx, droit) => { if (!peut(ctx.user, droit)) fail(403, "Vous n'avez pas les droits pour cette action."); };
 const exigeUn = (ctx, droits) => { if (!droits.some((d) => peut(ctx.user, d))) fail(403, "Vous n'avez pas les droits pour cette action."); };
@@ -378,6 +378,26 @@ route("POST", "/pont/support", async (ctx) => {
   await journal({ user: admin }, "mode support (console Angy Company)", "utilisateur", admin.id, { par: String(o.par || "console").slice(0, 80) });
   return { user: admin, token: await makeToken(admin) };
 }, { public: true });
+
+// Annonces d'Angy Company publiées depuis la console Easy School : l'école vient les lire par le pont signé
+// (même secret PONT_CONSOLE_SECRET). Rien n'est enregistré ici ; en cas de souci, aucune annonce, l'école continue normalement.
+const EASY_SCHOOL = (process.env.EASY_SCHOOL_URL || "https://easyschool.pro").replace(/\/+$/, "");
+let annoncesAngy = { t: 0, rows: [] };
+route("GET", "/annonces-angy", async () => {
+  const cle = process.env.PONT_CONSOLE_SECRET || "";
+  if (cle.length < 32) return [];
+  if (Date.now() - annoncesAngy.t < 60e3) return annoncesAngy.rows;
+  let rows = annoncesAngy.rows;
+  try {
+    const p = b64(JSON.stringify({ action: "annonces", exp: Date.now() + 2 * 60e3 }));
+    const r = await fetch(`${EASY_SCHOOL}/api/v2/plateforme/pont/annonces?t=${encodeURIComponent(`${p}.${hmac(p, cle)}`)}`, { signal: AbortSignal.timeout(5000) });
+    const d = await r.json().catch(() => null);
+    if (r.ok && Array.isArray(d)) rows = d.slice(0, 5).map((a) => ({ id: Number(a.id), titre: String(a.titre || "").slice(0, 120), message: String(a.message || "").slice(0, 2000), niveau: a.niveau === "important" ? "important" : "info", debut: a.debut }));
+    else console.error("annonces-angy", r.status);
+  } catch (e) { console.error("annonces-angy", e?.message); }
+  annoncesAngy = { t: Date.now(), rows };
+  return rows;
+});
 
 // ══ Espace parents : matricule de l'élève + code parent (remis par l'école) ══════════
 const tokenParent = async (eleveId) => {
