@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
+  Home, LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
   GraduationCap, CalendarClock, HandCoins, FileBarChart, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, FileText, Settings, Menu, LogOut, KeyRound, Moon, Sun, Search, CalendarRange, FileStack, ListChecks, ShieldCheck, Sparkles, Archive, Stethoscope, Shield, Landmark, Handshake, Megaphone } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../lib/session";
@@ -13,15 +13,15 @@ import Cloche from "./Cloche";
 import BandeauHorsLigne from "./HorsLigne";
 import AnnoncesAngy from "./AnnoncesAngy";
 
-const NAV = [
-  { to: "/", label: "Tableau de bord", icon: LayoutDashboard, end: true },
-  { group: "Scolarité" },
+export const NAV = [
+  { to: "/", label: "Accueil", icon: Home, end: true },
+  { group: "Élèves et classes" },
   { to: "/eleves", label: "Élèves", icon: Users },
   { to: "/classes", label: "Classes et tarifs", icon: School },
   { to: "/listes", label: "Listes et états", icon: ListChecks },
   { to: "/imprimes", label: "Imprimés vierges", icon: FileStack },
   { to: "/planete", label: "PLANETE", icon: Landmark, droit: "eleves.lire" },
-  { group: "Finances" },
+  { group: "Paiements et caisse" },
   { to: "/paiements", label: "Encaissements", icon: Wallet, droit: ["finances.lire", "finances.encaisser"] },
   { to: "/caisse", label: "Caisse", icon: Landmark, droit: "finances.lire" },
   { to: "/factures", label: "Factures mensuelles", icon: FileText, droit: "finances.lire" },
@@ -29,14 +29,14 @@ const NAV = [
   { to: "/recettes", label: "Recettes diverses", icon: HandCoins, droit: "depenses.lire" },
   { to: "/depenses", label: "Dépenses", icon: Receipt, droit: "depenses.lire" },
   { to: "/rapports", label: "Rapports", icon: FileBarChart, droit: "finances.lire" },
-  { group: "Services" },
+  { group: "Services aux élèves" },
   { to: "/services/uniforme", label: "Uniformes et tenues", icon: Shirt, droit: "finances.lire" },
   { to: "/fournitures", label: "Fournitures et stock", icon: PencilRuler, droit: ["finances.lire", "stock.lire"] },
   { to: "/services/cotisation", label: "Cotisation des fêtes", icon: PartyPopper, droit: "finances.lire" },
   { group: "Activités à part" },
   { to: "/services/cantine", label: "Cantine", icon: Utensils, droit: "finances.lire" },
   { to: "/services/cours_soir", label: "Cours du soir", icon: MoonStar, droit: "finances.lire" },
-  { group: "Pédagogie" },
+  { group: "Notes et cours" },
   { to: "/notes", label: "Notes et bulletins", icon: BookOpen, droit: "pedagogie.lire" },
   { to: "/absences", label: "Absences", icon: CalendarCheck, droit: "pedagogie.lire" },
   { to: "/emploi", label: "Emploi du temps", icon: CalendarClock, droit: "pedagogie.lire" },
@@ -47,15 +47,15 @@ const NAV = [
   { to: "/infirmerie", label: "Infirmerie", icon: Stethoscope, droit: "infirmerie.lire" },
   { to: "/evenements", label: "Événements", icon: Sparkles, droit: "evenements.lire" },
   { to: "/reunions", label: "Réunions", icon: Handshake },
-  { group: "Administration" },
+  { group: "Réglages et sécurité" },
   { to: "/gardien", label: "Le Gardien", icon: ShieldCheck, gardien: true },
   { to: "/archives", label: "Archives officielles", icon: Archive, droit: "etablissement.ecrire" },
   { to: "/parametres", label: "Paramètres", icon: Settings },
 ];
 
 // Espace enseignant : seulement sa classe — élèves, notes, absences, emploi du temps.
-const NAV_PROF = [
-  { to: "/", label: "Mon espace", icon: LayoutDashboard, end: true },
+export const NAV_PROF = [
+  { to: "/", label: "Accueil", icon: Home, end: true },
   { group: "Ma classe" },
   { to: "/eleves", label: "Mes élèves", icon: Users },
   { to: "/notes", label: "Notes et bulletins", icon: BookOpen },
@@ -65,6 +65,11 @@ const NAV_PROF = [
   { to: "/annonces", label: "Annonces", icon: Megaphone },
   { to: "/reunions", label: "Réunions", icon: Handshake },
 ];
+
+/** Rubriques du menu que cette personne peut voir (sans groupe vide). Sert aussi à l'accueil en cartes. */
+export function menuVisible(s) {
+  return (s.espaceProf ? NAV_PROF : NAV).filter((n) => (!n.droit || [].concat(n.droit).some((d) => s.peut(d))) && (!n.gardien || s.gardien)).filter((n, i, arr) => !n.group || (arr[i + 1] && !arr[i + 1].group));
+}
 
 export default function Layout() {
   const s = useSession();
@@ -95,7 +100,7 @@ export default function Layout() {
           <div><strong>ESJBM</strong><span>Saint Jean Baptiste<br />de Malika</span></div>
         </div>
         <nav className="nav" aria-label="Navigation principale">
-          {(s.espaceProf ? NAV_PROF : NAV).filter((n) => (!n.droit || [].concat(n.droit).some((d) => s.peut(d))) && (!n.gardien || s.gardien)).filter((n, i, arr) => !n.group || (arr[i + 1] && !arr[i + 1].group)).map((n, i) => n.group
+          {menuVisible(s).map((n, i) => n.group
             ? <div key={i} className="nav-group">{n.group}</div>
             : <NavLink key={n.to} to={n.to} end={n.end} className={n.soon ? "soon" : undefined}><n.icon size={19} />{n.to === "/classes" && !s.peut("finances.lire") ? "Classes" : n.label}{n.to === "/annonces" && nonLues > 0 && <span className="badge coral" style={{ marginLeft: "auto", padding: "0 8px" }}>{nonLues}</span>}</NavLink>)}
         </nav>
@@ -111,6 +116,7 @@ export default function Layout() {
       <div className="main">
         <header className={`topbar ${scrolled ? "scrolled" : ""}`}>
           <button className="icon-btn menu-btn" onClick={() => setOpen(true)} aria-label="Ouvrir le menu"><Menu size={20} /></button>
+          <NavLink to="/" end className="icon-btn home-btn" aria-label="Accueil" title="Accueil"><Home size={19} /></NavLink>
           <button className="gsearch" onClick={() => setSearch(true)} aria-label="Rechercher un élève">
             <Search size={18} /><span>Rechercher un élève…</span><span className="kbd">Ctrl K</span>
           </button>

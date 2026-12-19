@@ -1735,3 +1735,35 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
 .annonce-fenetre-ok { margin: 12px 22px 20px; align-self: flex-end; display: inline-flex; gap: 8px; align-items: center; padding: 11px 22px; border: 0; border-radius: 12px; background: var(--teal, #1f7a8c); color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; }
 .annonce-fenetre.important .annonce-fenetre-ok { background: var(--coral, #e0673f); }
 .annonce-fenetre-ok:hover { filter: brightness(1.08); }
+
+/* =========================================================
+   Accueil en cartes (même principe que Bati Pro) : chaque groupe de rubriques
+   en grosses cartes ; sur téléphone, les cartes défilent de gauche à droite.
+   ========================================================= */
+.raccourcis { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.racc-titre { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.racc-titre h2 { font-family: var(--f-display); font-size: 21px; margin: 0; letter-spacing: -0.02em; }
+.racc-groupe h3 { display: flex; align-items: center; gap: 10px; font-size: 15.5px; margin: 0 0 10px; }
+.racc-groupe h3 .ic { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; }
+.racc-n { font-size: 11.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+.racc-rail { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.racc-carte { position: relative; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px 16px 16px; min-height: 128px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-1); color: inherit; text-decoration: none; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.racc-carte::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: var(--racc, var(--teal)); }
+.racc-carte:hover { transform: translateY(-2px); border-color: var(--racc, var(--teal)); box-shadow: var(--sh-2, var(--sh-1)); }
+.racc-carte .ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; }
+.racc-carte strong { font-size: 15.5px; line-height: 1.25; padding-right: 18px; }
+.racc-carte .d { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.racc-carte .go { position: absolute; right: 12px; top: 18px; color: var(--muted); }
+.ton-teal { --racc: var(--teal); } .ton-green { --racc: var(--green); } .ton-gold { --racc: var(--gold); }
+.ton-coral { --racc: var(--coral); } .ton-azure { --racc: var(--azure); } .ton-rose { --racc: var(--rose); }
+.home-btn { display: none !important; }
+@media (max-width: 900px) {
+  .home-btn { display: grid !important; }
+  .racc-rail { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 10px; margin: 0 -16px; padding: 2px 16px 10px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .racc-rail::-webkit-scrollbar { display: none; }
+  .racc-carte { flex: 0 0 66%; max-width: 250px; scroll-snap-align: start; min-height: 122px; }
+  .prof-tuiles { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin-left: -16px; margin-right: -16px; padding: 2px 16px 10px; scrollbar-width: none; }
+  .prof-tuiles::-webkit-scrollbar { display: none; }
+  .prof-tuiles > .prof-tuile { flex: 0 0 72%; max-width: 280px; scroll-snap-align: start; }
+}
+@media print { .raccourcis { display: none !important; } }

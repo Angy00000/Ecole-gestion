@@ -7,6 +7,7 @@ import { api } from "../lib/api";
 import Conformite from "../components/Conformite";
 import { useSession } from "../lib/session";
 import { fcfa, date, initiales, nombre, CYCLES } from "../lib/format";
+import Raccourcis from "../components/Raccourcis";
 import { Spinner, ErrorBox, Empty } from "../components/ui";
 import { Ring, Donut, ClassBars, AreaChart } from "../components/charts";
 import MiseEnRoute from "../components/MiseEnRoute";
@@ -128,6 +129,8 @@ export default function Dashboard() {
           <div className="in"><strong>{prog.big}</strong><span>{prog.label}</span></div>
         </div>
       </section>
+
+      <Raccourcis className="c12" />
 
       <Kpi icon={Users} tone="teal" label="Élèves inscrits" value={nombre(e.total)} sub={<><Sparkles size={14} />{e.nouveaux} nouveaux · {e.reinscrits} réinscrits</>} />
       {f ? <>
