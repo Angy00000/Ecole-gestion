@@ -56,7 +56,8 @@ export const controleDate = (naissance, niveau, refAnnee) => {
   const today = new Date().toISOString().slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dn) || dn > today || dn < "1990-01-01") return "invalide";
   const age = ageA(dn, refAnnee || today);
-  if (age == null || age < 2 || age > 20) return "invalide";
+  // Moins de 2 ans : impossible à partir de la PS ; normal en garderie (classe sans niveau PLANETE).
+  if (age == null || age > 20 || (niveau && age < 2)) return "invalide";
   const h = AGE_HABITUEL[niveau];
   if (h != null && Math.abs(age - h) > 3) return "a_verifier";
   return null;
