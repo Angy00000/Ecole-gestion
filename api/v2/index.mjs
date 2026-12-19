@@ -2680,7 +2680,7 @@ route("GET", "/rapport", async (ctx) => {
 });
 
 // ═══ PÉDAGOGIE ═════════════════════════════════════════════════════════════
-const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero", "corps", "statut_agent"];
+const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero", "corps", "statut_agent", ...PL.CHAMPS_AGENT];
 // Services en plus du service principal (ex. surveillant qui fait aussi partie de l'administration), stockés « a,b ».
 const nettoyerServices = (d, connus = SERVICES_PERSO) => {
   if (!("autres_services" in d)) return;
@@ -4082,18 +4082,20 @@ const COLS_PLANETE_SQL = [
   "alter table app.enseignants add column if not exists corps text",
   "alter table app.enseignants add column if not exists statut_agent text",
   "alter table app.etablissement add column if not exists planete jsonb not null default '{}'",
+  "alter table app.enseignants add column if not exists ien text, add column if not exists matricule text, add column if not exists date_naissance date, add column if not exists lieu_naissance text, add column if not exists email_pro text, add column if not exists grade text, add column if not exists code_specialite text, add column if not exists categorie_planete text",
 ];
 let PLANETE_PRET = false;
 const planetePret = async () => {
   if (!PLANETE_PRET) {
     const r = await one(`select count(*)::int as n from information_schema.columns where table_schema='app' and (
       (table_name='eleves' and column_name='statut_planete') or (table_name='classes' and column_name='type_classe')
-      or (table_name='enseignants' and column_name='statut_agent') or (table_name='etablissement' and column_name='planete'))`);
-    PLANETE_PRET = r?.n === 4;
+      or (table_name='enseignants' and column_name='statut_agent') or (table_name='etablissement' and column_name='planete')
+      or (table_name='enseignants' and column_name='categorie_planete'))`);
+    PLANETE_PRET = r?.n === 5;
   }
   return PLANETE_PRET;
 };
-const CHAMPS_V12 = { eleves: PL.CHAMPS_ELEVE, classes: ["niveau_planete", "type_classe"], enseignants: ["corps", "statut_agent"] };
+const CHAMPS_V12 = { eleves: PL.CHAMPS_ELEVE, classes: ["niveau_planete", "type_classe"], enseignants: ["corps", "statut_agent", ...PL.CHAMPS_AGENT] };
 const sansV12 = async (d, table) => { if (!(await planetePret())) for (const k of CHAMPS_V12[table]) delete d[k]; return d; };
 const colsClasse = async () => ((await planetePret()) ? COLS_CLASSE : COLS_CLASSE.filter((c) => !CHAMPS_V12.classes.includes(c)));
 const exigePlanete = async () => { if (!(await planetePret())) fail(409, "PLANETE n'est pas encore activé : la direction l'active une fois depuis la page PLANETE."); };
@@ -4113,6 +4115,7 @@ const verifAgentPl = async (d) => {
   await sansV12(d, "enseignants");
   if ("statut_agent" in d && d.statut_agent != null && !PL.STATUTS_AGENT.includes(d.statut_agent)) fail(400, "Statut de l'agent : titulaire ou contractuel.");
   if ("corps" in d && d.corps != null) d.corps = String(d.corps).trim().slice(0, 120) || null;
+  Object.assign(d, plOk(PL.valeursAgent, d));
 };
 const verifElevePl = async (d) => (await sansV12(d, "eleves"), Object.assign(d, plOk(PL.valeursEleve, d)));
 
@@ -4178,6 +4181,20 @@ route("GET", "/planete", async (ctx) => {
 });
 
 // Résumé pour le tableau de bord (alerte « régularisation des données élèves »).
+// Liste du personnel au format de l'export « Personnel » de PLANETE (liste + statistiques).
+route("GET", "/planete/personnel", async (ctx) => {
+  exige(ctx, "eleves.lire");
+  if (!peutVoirPersonnel(ctx.user)) fail(403, "Vous n'avez pas accès au personnel.");
+  await exigePlanete();
+  const aid = await anneeCourante(ctx.query?.annee_id);
+  const annee = aid ? await one("select libelle from app.annees where id=$1", [aid]) : null;
+  const etab = await one("select nom, planete from app.etablissement where id=1");
+  const rows = await q(`select prenom, nom, sexe, date_naissance::text as date_naissance, lieu_naissance, telephone, email, email_pro, ien, matricule,
+      corps, grade, poste, service, code_specialite, specialite, categorie_planete, statut_agent, contrat
+    from app.enseignants where statut='actif' order by nom, prenom`);
+  const ref = new Date().toISOString().slice(0, 10);
+  return { ecole: etab?.planete?.nom_planete || String(etab?.nom || "").toUpperCase(), annee: annee?.libelle || "", date: ref, ...PL.personnelFormatPlanete(rows, ref) };
+});
 route("GET", "/planete/resume", async (ctx) => {
   exige(ctx, "eleves.lire");
   if (!(await planetePret())) return { pas_pret: true };

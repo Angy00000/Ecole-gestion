@@ -13,7 +13,7 @@ const sigle = (n) => {
 };
 import {
   NIVEAUX, ELEMENTAIRE, STATUTS, MOTIFS, NATIONALITES, LANGUES, ORPHELIN, HANDICAPS, TYPES_CLASSE, FICHE, FORMATS,
-  ouiNon, nb, fichierClasse, zipClasses, nomFichier, telecharger, manques,
+  ouiNon, nb, fichierClasse, zipClasses, nomFichier, telecharger, manques, fichierPersonnel, nomFichierPersonnel,
 } from "../lib/planete";
 
 const FG = ({ x }) => <span className="nw">{nb(x)}<span className="xs muted"> ({x?.f || 0} F · {x?.g || 0} G)</span></span>;
@@ -255,6 +255,31 @@ function Personnel({ p }) {
         )}
         <div className="card-body"><Link className="btn sm" to="/personnel">Ouvrir le personnel</Link><span className="small muted" style={{ marginLeft: 10 }}>Le corps et « titulaire ou contractuel » sont dans la fiche de chaque personne.</span></div>
       </div>
+      <ExportPersonnel />
+    </div>
+  );
+}
+
+// Liste du personnel au format de l'export « Personnel » de PLANETE (onglets Personnel et Statistiques).
+function ExportPersonnel() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ["planete", "personnel"], queryFn: () => api.get("/planete/personnel") });
+  const go = async () => {
+    setBusy(true);
+    try { telecharger(await fichierPersonnel(q.data), nomFichierPersonnel(q.data.ecole, q.data.date)); }
+    catch (e) { toast(e.message, "error"); }
+    setBusy(false);
+  };
+  const l = q.data?.lignes || [];
+  return (
+    <div className="card">
+      <div className="card-head"><h3>Liste du personnel (format PLANETE)</h3><button className="btn sm primary" onClick={go} disabled={!q.data || busy}><Download size={15} />{busy ? "Préparation…" : "Télécharger"}</button></div>
+      {q.isLoading ? <Spinner /> : q.error ? <div className="card-body"><ErrorBox error={q.error} /></div> : (
+        <div className="table-wrap"><table className="table"><thead><tr><th>N°</th><th>IEN</th><th>Prénom</th><th>Nom</th><th>Sexe</th><th>Âge</th><th>Corps</th><th>Fonction</th><th>Catégorie</th><th>Affectation</th></tr></thead>
+          <tbody>{l.map((x) => <tr key={x.n}><td>{x.n}</td><td>{x.ien}</td><td>{x.prenom}</td><td>{x.nom}</td><td>{x.sexe}</td><td>{x.age ?? ""}</td><td>{x.corps}</td><td>{x.fonction}</td><td>{x.categorie}</td><td>{x.affectation}</td></tr>)}</tbody></table></div>
+      )}
+      <div className="card-body small muted">Même fichier que l'export « Personnel » de PLANETE : la liste, puis l'onglet Statistiques (effectifs, pyramide des âges, corps, fonctions).</div>
     </div>
   );
 }
@@ -330,8 +355,8 @@ function Activer() {
     catch (e) { toast(e.message, "error"); setBusy(false); }
   };
   return (
-    <div className="card"><Empty icon={Landmark} title="PLANETE n'est pas encore activé" action={s.peut("etablissement.ecrire") ? <button className="btn primary" onClick={go} disabled={busy}>{busy ? "Activation…" : "Activer PLANETE"}</button> : null}>
-      {s.peut("etablissement.ecrire") ? "Un seul clic, une seule fois : le logiciel ajoute les informations demandées par PLANETE. Les élèves, les classes et les paiements ne sont pas touchés." : "La direction doit l'activer une première fois."}
+    <div className="card"><Empty icon={Landmark} title="PLANETE est à activer" action={s.peut("etablissement.ecrire") ? <button className="btn primary" onClick={go} disabled={busy}>{busy ? "Activation…" : "Activer PLANETE"}</button> : null}>
+      {s.peut("etablissement.ecrire") ? "Un seul clic : le logiciel ajoute les informations demandées par PLANETE (élèves, classes, personnel). Les élèves, les classes et les paiements ne sont pas touchés." : "La direction doit l'activer une première fois."}
     </Empty></div>
   );
 }

@@ -93,7 +93,7 @@ export const valeursEleve = (src) => {
 };
 
 // ── Fiche établissement PLANETE (stockée dans etablissement.planete) ─────
-export const FICHE_TEXTE = ["code_ecole", "statut_ecole", "cycle", "ia", "ief", "district", "code_chapitre", "departement", "commune", "circulaire_creation"];
+export const FICHE_TEXTE = ["code_ecole", "nom_planete", "statut_ecole", "cycle", "ia", "ief", "district", "code_chapitre", "departement", "commune", "circulaire_creation"];
 export const FICHE_NOMBRE = ["annee_creation", "salles_classe", "gps_lat", "gps_lng"];
 export const FICHE_OUINON = [
   "electricite", "eau", "bloc_sanitaire", "reseau_telephonique", "cloture", "internet", "cantine", "bibliotheque", "infirmerie",
@@ -172,6 +172,90 @@ export const synthese = (eleves, classes, anneeActive, refAnnee) => {
       dates_invalides: parClasse.reduce((t, c) => t + c.dates_invalides, 0), sans_date: parClasse.reduce((t, c) => t + c.sans_date, 0),
       a_verifier: parClasse.reduce((t, c) => t + c.a_verifier, 0), sans_lieu: parClasse.reduce((t, c) => t + c.sans_lieu, 0),
       sans_niveau: parClasse.filter((c) => !c.niveau && c.effectif.f + c.effectif.g > 0).length,
+    },
+  };
+};
+
+// ── Liste du personnel au format de l'export « Personnel » de PLANETE (deux onglets : liste et statistiques) ──
+// Informations propres à PLANETE sur la fiche d'un membre du personnel.
+export const CHAMPS_AGENT = ["ien", "matricule", "date_naissance", "lieu_naissance", "email_pro", "grade", "code_specialite", "categorie_planete"];
+export const CATEGORIES_AGENT = { administratif: "Administratif", operationnel: "Opérationnel" };
+export const valeursAgent = (d) => {
+  const o = {};
+  for (const k of ["ien", "matricule", "lieu_naissance", "email_pro", "grade", "code_specialite"]) {
+    if (!(k in d)) continue;
+    o[k] = d[k] == null ? null : String(d[k]).trim().slice(0, 120) || null;
+  }
+  if ("date_naissance" in d) {
+    const v = d.date_naissance ? String(d.date_naissance).slice(0, 10) : null;
+    if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { const e = new Error("Date de naissance du personnel : format aaaa-mm-jj."); e.status = 400; throw e; }
+    o.date_naissance = v;
+  }
+  if ("categorie_planete" in d) {
+    const v = d.categorie_planete || null;
+    if (v && !CATEGORIES_AGENT[v]) { const e = new Error("Catégorie PLANETE : administratif ou opérationnel."); e.status = 400; throw e; }
+    o.categorie_planete = v;
+  }
+  return o;
+};
+const ageRevolu = (naissance, ref) => {
+  if (!naissance) return null;
+  const [y, m, j] = String(naissance).slice(0, 10).split("-").map(Number);
+  const [ry, rm, rj] = String(ref).slice(0, 10).split("-").map(Number);
+  if (!y) return null;
+  return ry - y - (rm < m || (rm === m && rj < j) ? 1 : 0);
+};
+// Catégorie PLANETE : celle choisie sur la fiche, sinon enseignant → opérationnel, les autres services → administratif.
+export const categorieAgent = (p) => p.categorie_planete || (!p.service || p.service === "enseignant" ? "operationnel" : "administratif");
+const PRESTATAIRES = new Set(["vacataire", "prestataire", "stagiaire"]);
+// rows : personnel actif [{ prenom, nom, sexe, date_naissance, lieu_naissance, telephone, email, email_pro, ien, matricule,
+//   corps, grade, poste, service, code_specialite, specialite, categorie_planete, statut_agent, contrat }], ref : date « aaaa-mm-jj ».
+export const personnelFormatPlanete = (rows, ref) => {
+  const lignes = rows.map((p, i) => {
+    const age = ageRevolu(p.date_naissance, ref);
+    return {
+      n: i + 1, ien: p.ien || "", matricule: p.matricule || "", prenom: p.prenom || "", nom: String(p.nom || "").toUpperCase(),
+      sexe: p.sexe === "F" ? "F" : p.sexe === "M" ? "H" : "", date_naissance: p.date_naissance ? String(p.date_naissance).slice(0, 10) : null,
+      age: age != null && age >= 0 ? age : null, lieu_naissance: p.lieu_naissance || "", telephone: p.telephone || "", email: p.email || "",
+      email_pro: p.email_pro || "", corps: p.corps || "NON RENSEIGNé", grade: p.grade || "",
+      fonction: p.poste || (!p.service || p.service === "enseignant" ? "Enseignant" : ""), code_specialite: p.code_specialite || "",
+      specialite: p.specialite || "", categorie: CATEGORIES_AGENT[categorieAgent(p)],
+      affectation: p.statut_agent === "titulaire" ? "Titulaire" : p.statut_agent === "contractuel" ? "Contractuel" : "",
+    };
+  });
+  const total = rows.length;
+  const part = (n) => (total ? n / total : 0);
+  const h = rows.filter((p) => p.sexe === "M").length, f = rows.filter((p) => p.sexe === "F").length;
+  const adm = rows.filter((p) => categorieAgent(p) === "administratif").length;
+  const ope = total - adm;
+  const compl = rows.filter((p) => PRESTATAIRES.has(String(p.contrat || "").toLowerCase())).length;
+  const groupe = (cle) => {
+    const m = new Map();
+    rows.forEach((p, i) => {
+      const k = cle(p, lignes[i]);
+      const x = m.get(k.cle) || { libelle: k.libelle, ordre: k.ordre ?? 0, hommes: 0, femmes: 0, total: 0 };
+      if (p.sexe === "M") x.hommes++; else if (p.sexe === "F") x.femmes++;
+      x.total++; m.set(k.cle, x);
+    });
+    return [...m.values()].map((x) => ({ ...x, part: part(x.total) }));
+  };
+  const pyramide = groupe((p, l) => (l.age == null ? { cle: "?", libelle: "Âge non renseigné", ordre: 999 } : { cle: Math.floor(l.age / 10), libelle: `${Math.floor(l.age / 10) * 10} - ${Math.floor(l.age / 10) * 10 + 9} ans`, ordre: Math.floor(l.age / 10) }))
+    .sort((a, b) => a.ordre - b.ordre).map(({ ordre, ...x }) => x);
+  const parTotal = (a, b) => b.total - a.total || a.libelle.localeCompare(b.libelle, "fr");
+  const corps = groupe((p) => ({ cle: p.corps || "", libelle: p.corps || "Non renseigné" })).sort(parTotal).map(({ ordre, ...x }) => x);
+  const fonctions = groupe((p, l) => ({ cle: l.fonction, libelle: l.fonction || "Non renseigné" })).sort(parTotal).map(({ ordre, ...x }) => x);
+  return {
+    lignes,
+    stats: {
+      effectifs: [
+        { libelle: "Effectif total", nombre: total, part: total ? 1 : 0 },
+        { libelle: "Hommes", nombre: h, part: part(h) },
+        { libelle: "Femmes", nombre: f, part: part(f) },
+        { libelle: "Personnel administratif", nombre: adm, part: part(adm) },
+        { libelle: "Personnel opérationnel", nombre: ope, part: part(ope) },
+        { libelle: "Compléments horaires / prestataires", nombre: compl, part: part(compl) },
+      ],
+      pyramide, corps, fonctions, total, hommes: h, femmes: f, administratif: adm, operationnel: ope,
     },
   };
 };

@@ -19,6 +19,7 @@ export const CORPS = ["Instituteur", "Instituteur adjoint", "Professeur d'enseig
 export const FICHE = {
   identification: [
     ["code_ecole", "Code école PLANETE", "texte", "10 chiffres, en haut de l'écran PLANETE (ex. 3377551282)"],
+    ["nom_planete", "Nom de l'école sur PLANETE", "texte", "Tel qu'écrit sur PLANETE (ex. CPEE SAINT JEAN BAPTISTE)"],
     ["statut_ecole", "Public ou privé", "statut"],
     ["cycle", "Cycle", "texte", "Élémentaire, préscolaire…"],
     ["ia", "Inspection d'académie (IA)", "texte", "Ex. IA PIKINE GUEDIAWAYE"],
@@ -123,3 +124,62 @@ export const manques = (e) => [
   !e.date_naissance && "date de naissance", e.controle_date === "invalide" && "date à corriger", !e.lieu_naissance && "lieu de naissance",
   !e.sexe && "sexe", e.extrait_naissance == null && "extrait", !e.niveau && "niveau",
 ].filter(Boolean);
+
+// ── Liste du personnel : même fichier que l'export « Personnel » de PLANETE (onglets Personnel et Statistiques) ──
+export const CATEGORIES_AGENT = { administratif: "Administratif", operationnel: "Opérationnel" };
+const BLEU = "FF25476A", GRIS = "FFEEF2F6";
+const COLONNES_PERSONNEL = [
+  ["N°", "n", 6, "center"], ["IEN", "ien", 14, "center"], ["Matricule", "matricule", 14, "center"], ["Prénom", "prenom", 22], ["Nom", "nom", 20],
+  ["Sexe", "sexe", 7, "center"], ["Date de naissance", "date_naissance", 17, "center"], ["Âge", "age", 7, "center"], ["Lieu de naissance", "lieu_naissance", 20],
+  ["Téléphone", "telephone", 15, "center"], ["E-mail", "email", 26], ["E-mail professionnel", "email_pro", 26], ["Corps", "corps", 22], ["Grade", "grade", 20],
+  ["Fonction", "fonction", 24], ["Code spécialité", "code_specialite", 13, "center"], ["Spécialité", "specialite", 26], ["Catégorie", "categorie", 15], ["Affectation", "affectation", 22],
+];
+const bord = { top: { style: "thin" }, left: { style: "thin" }, bottom: { style: "thin" }, right: { style: "thin" } };
+const dateExcel = (iso) => { const [y, m, j] = String(iso).split("-").map(Number); return new Date(Date.UTC(y, m - 1, j)); };
+const jjmmaaaa = (iso) => String(iso).slice(0, 10).split("-").reverse().join("/");
+export const nomFichierPersonnel = (ecole, date) => `Personnel_${String(ecole || "ECOLE").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "")}_${date}.xlsx`;
+export async function fichierPersonnel({ ecole, annee, date, lignes, stats }) {
+  const { default: ExcelJS } = await import("exceljs");
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Personnel", { views: [{ state: "frozen", xSplit: 5, ySplit: 6 }] });
+  const der = COLONNES_PERSONNEL.length;
+  COLONNES_PERSONNEL.forEach(([, , w], i) => { ws.getColumn(i + 1).width = w; });
+  const titre = (r, texte, font) => { ws.mergeCells(r, 1, r, der); const c = ws.getCell(r, 1); c.value = texte; c.font = { name: "Calibri", size: 11, color: { argb: "FF000000" }, ...font }; c.alignment = { horizontal: "center" }; };
+  titre(1, ecole, { bold: true, size: 14, color: { argb: BLEU } });
+  titre(2, "Liste du personnel", { bold: true, size: 12 });
+  titre(3, `Année scolaire : ${annee}`, {});
+  titre(4, `Effectif : ${stats.total}  |  Hommes : ${stats.hommes}  |  Femmes : ${stats.femmes}  |  Administratif : ${stats.administratif}  |  Opérationnel : ${stats.operationnel}`, { bold: true });
+  COLONNES_PERSONNEL.forEach(([t], i) => {
+    const c = ws.getCell(6, i + 1);
+    c.value = t; c.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BLEU } }; c.alignment = { horizontal: "center" }; c.border = bord;
+  });
+  lignes.forEach((l, k) => {
+    COLONNES_PERSONNEL.forEach(([, cle, , al], i) => {
+      const c = ws.getCell(7 + k, i + 1);
+      let v = l[cle];
+      if (cle === "date_naissance") { v = v ? dateExcel(v) : null; c.numFmt = "dd/mm/yyyy"; }
+      c.value = v === "" ? null : v;
+      c.font = { name: "Calibri", size: 11, color: { argb: "FF000000" } };
+      if (al) c.alignment = { horizontal: al };
+      c.border = bord;
+    });
+  });
+  const st = wb.addWorksheet("Statistiques");
+  [38, 14, 14, 14, 14].forEach((w, i) => { st.getColumn(i + 1).width = w; });
+  const noir = { name: "Calibri", size: 11, color: { argb: "FF000000" } };
+  st.getCell("A1").value = "Statistiques du personnel"; st.getCell("A1").font = { ...noir, bold: true, size: 14, color: { argb: BLEU } }; st.mergeCells("A1:E1");
+  st.getCell("A2").value = `${ecole} - Année scolaire ${annee}`; st.getCell("A2").font = noir; st.mergeCells("A2:E2");
+  let r = 4;
+  const bandeau = (texte) => { st.mergeCells(r, 1, r, 5); const c = st.getCell(r, 1); c.value = texte; c.font = { ...noir, bold: true, color: { argb: "FFFFFFFF" } }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BLEU } }; r++; };
+  const entete = (cols) => { cols.forEach((t, i) => { const c = st.getCell(r, i + 1); c.value = t; c.font = { ...noir, bold: true }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: GRIS } }; c.border = bord; if (i) c.alignment = { horizontal: "center" }; }); r++; };
+  const ligne = (vals, colPart = vals.length - 1) => { vals.forEach((v, i) => { const c = st.getCell(r, i + 1); c.value = v; c.font = noir; c.border = bord; if (i) c.alignment = { horizontal: "center" }; if (i === colPart) c.numFmt = "0.0%"; }); r++; };
+  bandeau("EFFECTIFS"); entete(["Libellé", "Nombre", "Part", null, null]);
+  stats.effectifs.forEach((x) => ligne([x.libelle, x.nombre, x.part, null, null], 2));
+  r++;
+  const tableau = (titreT, premiere, liste) => { bandeau(titreT); entete([premiere, "Hommes", "Femmes", "Total", "Part"]); liste.forEach((x) => ligne([x.libelle, x.hommes, x.femmes, x.total, x.part])); r++; };
+  tableau(`PYRAMIDE DES ÂGES (âge révolu au ${jjmmaaaa(date)})`, "Tranche d'âge", stats.pyramide);
+  tableau("RÉPARTITION PAR CORPS", "Corps", stats.corps);
+  tableau("RÉPARTITION PAR FONCTION", "Fonction", stats.fonctions);
+  return new Blob([await wb.xlsx.writeBuffer()], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}

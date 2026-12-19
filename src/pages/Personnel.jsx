@@ -11,7 +11,7 @@ import { Modal, Field, Input, Select, Money, Textarea, Spinner, ErrorBox, Empty,
 import Partager from "../components/Partager";
 import { EnTete } from "./Documents";
 import { useServices, CONTRATS, TYPES_ABS, COULEUR_ABS, service, autresServices, dansService } from "../lib/personnel";
-import { CORPS, STATUTS_AGENT } from "../lib/planete";
+import { CORPS, STATUTS_AGENT, CATEGORIES_AGENT } from "../lib/planete";
 
 const MOIS_L = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
 const moisLib = (m) => { const [y, mo] = String(m).slice(0, 7).split("-"); return `${MOIS_L[Number(mo) - 1]} ${y}`; };
@@ -37,7 +37,9 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
     try {
       const d = { nom: v.nom, prenom: v.prenom, sexe: v.sexe || null, service: v.service, poste: v.poste, contrat: v.contrat || null, telephone: v.telephone, email: v.email, adresse: v.adresse,
         specialite: v.specialite, diplome: v.diplome, date_embauche: v.date_embauche || null, statut: v.statut, horaires: v.horaires, contact_urgence: v.contact_urgence, observations: v.observations, autres_services: autres.join(","),
-        corps: v.corps || null, statut_agent: ens ? v.statut_agent || null : null };
+        corps: v.corps || null, statut_agent: ens ? v.statut_agent || null : null,
+        ien: v.ien || null, matricule: v.matricule || null, date_naissance: v.date_naissance || null, lieu_naissance: v.lieu_naissance || null,
+        email_pro: v.email_pro || null, grade: v.grade || null, code_specialite: v.code_specialite || null, categorie_planete: v.categorie_planete || null };
       if (s.peut("finances.lire")) { d.salaire = v.salaire || null; d.declare_ipres = !!v.declare_ipres; d.cadre = !!v.declare_ipres && !!v.cadre; d.ipres_numero = v.ipres_numero || null; }
       if (ens) d.classe_id = v.classe_id ? Number(v.classe_id) : null;
       if (p) await api.put(`/enseignants/${p.id}`, d);
@@ -88,6 +90,14 @@ function PersonnelForm({ p, onClose, serviceDefaut }) {
           <Field label="Diplôme / formation"><Input value={v.diplome || ""} onChange={set("diplome")} placeholder={ens ? "CAP, CEAP, licence…" : ""} /></Field>
           <Field label="Corps (PLANETE)" hint="Ex. Instituteur, Instituteur adjoint…"><Input list="corps-planete" value={v.corps || ""} onChange={set("corps")} /><datalist id="corps-planete">{CORPS.map((c) => <option key={c} value={c} />)}</datalist></Field>
           {ens && <Field label="Titulaire ou contractuel (PLANETE)"><Select value={v.statut_agent || ""} onChange={set("statut_agent")}><option value="">—</option>{Object.entries(STATUTS_AGENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>}
+          <Field label="IEN (PLANETE)"><Input value={v.ien || ""} onChange={set("ien")} /></Field>
+          <Field label="Matricule (PLANETE)"><Input value={v.matricule || ""} onChange={set("matricule")} /></Field>
+          <Field label="Date de naissance"><Input type="date" value={(v.date_naissance || "").slice(0, 10)} onChange={set("date_naissance")} /></Field>
+          <Field label="Lieu de naissance"><Input value={v.lieu_naissance || ""} onChange={set("lieu_naissance")} /></Field>
+          <Field label="E-mail professionnel" hint="Adresse education.sn, si la personne en a une"><Input type="email" value={v.email_pro || ""} onChange={set("email_pro")} /></Field>
+          <Field label="Grade (PLANETE)"><Input value={v.grade || ""} onChange={set("grade")} /></Field>
+          <Field label="Code spécialité (PLANETE)" hint="Ex. FR pour Français"><Input value={v.code_specialite || ""} onChange={set("code_specialite")} /></Field>
+          <Field label="Catégorie (PLANETE)"><Select value={v.categorie_planete || ""} onChange={set("categorie_planete")}><option value="">Automatique (enseignant : opérationnel)</option>{Object.entries(CATEGORIES_AGENT).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
           {s.peut("finances.lire") && <Field label="Salaire mensuel"><Money value={v.salaire} onChange={(x) => setV({ ...v, salaire: x })} /></Field>}
           {s.peut("finances.lire") && s.etablissement?.cotisations_auto && <Field label="IPRES / CSS" hint="Coché : les cotisations sont calculées sur ses salaires.">
             <label className="row" style={{ gap: 8, alignItems: "center" }}><input type="checkbox" checked={!!v.declare_ipres} onChange={(e) => setV({ ...v, declare_ipres: e.target.checked })} />Déclaré(e) à l'IPRES et à la CSS</label>
