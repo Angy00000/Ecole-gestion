@@ -4,6 +4,7 @@ import zlib from "node:zlib";
 //  Fonction Vercel (déployée avec le site). Aucune dépendance : SQL via l'endpoint HTTP Neon.
 // ═══════════════════════════════════════════════════════════════════════════
 import crypto from "node:crypto";
+import * as PL from "./planete.mjs";
 
 // ── SQL ────────────────────────────────────────────────────────────────────
 const CONN = process.env.DATABASE_URL;
@@ -291,8 +292,8 @@ async function bilanVeille() {
 
 // ── Validation ────────────────────────────────────────────────────────────
 const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj && k in obj).map((k) => [k, obj[k] === "" ? null : obj[k]]));
-const COLS_ELEVE = ["nom","prenom","sexe","date_naissance","lieu_naissance","adresse","pere_nom","pere_prenom","pere_profession","pere_telephone","mere_nom","mere_prenom","mere_profession","mere_telephone","tuteur_nom","tuteur_telephone","observations","statut","prescolaire"];
-const COLS_CLASSE = ["nom","cycle","ordre","capacite","titulaire_id","bareme","frais_inscription","uniforme","tenue_sport","cours_soir","mensualite","mensualite_jan_fev","mensualite_cantine","mensualite_cantine_jan_fev","frais_cantine"];
+const COLS_ELEVE = ["nom","prenom","sexe","date_naissance","lieu_naissance","adresse","pere_nom","pere_prenom","pere_profession","pere_telephone","mere_nom","mere_prenom","mere_profession","mere_telephone","tuteur_nom","tuteur_telephone","observations","statut","extrait_naissance","nationalite","langue","orphelin","handicap","motif_entree","statut_planete","prescolaire"];
+const COLS_CLASSE = ["nom","cycle","niveau_planete","type_classe","ordre","capacite","titulaire_id","bareme","frais_inscription","uniforme","tenue_sport","cours_soir","mensualite","mensualite_jan_fev","mensualite_cantine","mensualite_cantine_jan_fev","frais_cantine"];
 const COLS_INSC = ["classe_id","cantine","cours_soir","uniforme","tenue_sport","reduction_inscription","statut","mensualite_speciale","gratuit","inscription_offerte","date_inscription","type","cantine_debut","cantine_fin","cours_soir_debut","cours_soir_fin"];
 const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","rccm","forme_juridique","ipres_numero","css_numero","taux_at","cotisations_auto"];
 const insertSql = (table, data) => {
@@ -493,8 +494,8 @@ route("POST", "/annees", async (ctx) => {
   requis(ctx.body, [["libelle", "Le libellé"], ["debut", "La date de début"], ["fin", "La date de fin"]]);
   const a = await one("insert into app.annees (libelle, debut, fin) values ($1,$2,$3) returning *", [libelle, debut, fin]);
   if (copier_de) await tx([
-    [`insert into app.classes (annee_id, ${COLS_CLASSE.join(",")})
-     select $1, ${COLS_CLASSE.join(",")} from app.classes where annee_id=$2`, [a.id, copier_de]],
+    [`insert into app.classes (annee_id, ${(await colsClasse()).join(",")})
+     select $1, ${(await colsClasse()).join(",")} from app.classes where annee_id=$2`, [a.id, copier_de]],
     [`insert into app.matieres (classe_id, nom, coefficient, bareme, ordre, enseignant_id)
      select cn.id, m.nom, m.coefficient, m.bareme, m.ordre, m.enseignant_id
      from app.matieres m join app.classes co on co.id=m.classe_id and co.annee_id=$2
@@ -533,6 +534,7 @@ route("POST", "/classes", async (ctx) => {
   exige(ctx, "classes.ecrire");
   const d = pick(ctx.body, COLS_CLASSE);
   requis(d, [["nom", "Le nom de la classe"]]);
+  await verifClassePl(d);
   d.annee_id = await anneeCourante(ctx.body.annee_id);
   const r = await one(...insertSql("app.classes", d));
   await journal(ctx, "creation", "classe", r.id, { nom: r.nom });
@@ -541,7 +543,9 @@ route("POST", "/classes", async (ctx) => {
 
 route("PUT", "/classes/:id", async (ctx) => {
   exige(ctx, "classes.ecrire");
-  const r = await one(...updateSql("app.classes", ctx.params.id, pick(ctx.body, COLS_CLASSE)));
+  const dc = pick(ctx.body, COLS_CLASSE);
+  await verifClassePl(dc);
+  const r = await one(...updateSql("app.classes", ctx.params.id, dc));
   await journal(ctx, "modification", "classe", r.id, { nom: r.nom });
   return r;
 });
@@ -723,7 +727,7 @@ const sansFormule = (ctx, ins) => {
 };
 route("POST", "/eleves", async (ctx) => {
   exige(ctx, "eleves.ecrire");
-  const e = pick(ctx.body.eleve, COLS_ELEVE);
+  const e = await verifElevePl(pick(ctx.body.eleve, COLS_ELEVE));
   const ins = sansFormule(ctx, ctx.body.inscription);
   requis(e, [["nom", "Le nom"], ["prenom", "Le prénom"], ["sexe", "Le sexe"]]);
   requis(ins, [["classe_id", "La classe"]]);
@@ -754,7 +758,7 @@ route("POST", "/eleves", async (ctx) => {
 route("PUT", "/eleves/:id", async (ctx) => {
   exige(ctx, "eleves.ecrire");
   await verifierEleve(ctx, ctx.params.id);
-  const d = pick(ctx.body, COLS_ELEVE);
+  const d = await verifElevePl(pick(ctx.body, COLS_ELEVE));
   if (d.nom) d.nom = d.nom.trim().toUpperCase();
   const r = await one(...updateSql("app.eleves", ctx.params.id, d, ", updated_at=now()"));
   if (!r) fail(404, "Élève introuvable.");
@@ -2676,7 +2680,7 @@ route("GET", "/rapport", async (ctx) => {
 });
 
 // ═══ PÉDAGOGIE ═════════════════════════════════════════════════════════════
-const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero"];
+const COLS_ENS = ["nom", "prenom", "sexe", "telephone", "email", "adresse", "specialite", "diplome", "date_embauche", "salaire", "statut", "observations", "service", "poste", "contrat", "horaires", "contact_urgence", "autres_services", "declare_ipres", "cadre", "ipres_numero", "corps", "statut_agent"];
 // Services en plus du service principal (ex. surveillant qui fait aussi partie de l'administration), stockés « a,b ».
 const nettoyerServices = (d, connus = SERVICES_PERSO) => {
   if (!("autres_services" in d)) return;
@@ -2706,6 +2710,7 @@ route("POST", "/enseignants", async (ctx) => {
   exige(ctx, "enseignants.ecrire");
   const d = pick(ctx.body, COLS_ENS);
   requis(d, [["nom", "Le nom"], ["prenom", "Le prénom"]]);
+  await verifAgentPl(d);
   d.nom = d.nom.trim().toUpperCase();
   // Pas de doublon dans le personnel : même nom et même prénom = même personne, sauf confirmation explicite (homonyme).
   if (!ctx.body.confirmer_doublon) {
@@ -2722,6 +2727,7 @@ route("POST", "/enseignants", async (ctx) => {
 route("PUT", "/enseignants/:id", async (ctx) => {
   exige(ctx, "enseignants.ecrire");
   const d = pick(ctx.body, COLS_ENS);
+  await verifAgentPl(d);
   if (d.nom) d.nom = d.nom.trim().toUpperCase();
   if (d.service && !(await servicesConnus()).includes(d.service)) d.service = "autre";
   nettoyerServices(d, await servicesConnus());
@@ -4055,6 +4061,202 @@ route("POST", "/parents/annonces/lu", async (ctx) => {
   if (ids.length) await q("insert into app.annonces_lectures_parents (annonce_id, eleve_id) select x, $2 from unnest($1::int[]) x join app.annonces a on a.id=x and a.pour_parents on conflict do nothing", [`{${ids.join(",")}}`, id]);
   return { ok: true };
 }, { public: true });
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  PLANETE 3 : préparer ce que l'école déclare sur la plateforme de l'État
+//  (élèves au format d'import, contrôles, fiche établissement, personnel).
+// ═══════════════════════════════════════════════════════════════════════════
+const plOk = (fn, ...a) => { try { return fn(...a); } catch (e) { fail(e.status || 400, e.message); } };
+// Les colonnes PLANETE s'ajoutent une seule fois, par la direction (bouton « Activer PLANETE » de la page PLANETE).
+// Tant qu'elles n'existent pas, les champs PLANETE sont ignorés et tout le reste fonctionne comme avant.
+const COLS_PLANETE_SQL = [
+  "alter table app.eleves add column if not exists extrait_naissance boolean",
+  "alter table app.eleves add column if not exists nationalite text",
+  "alter table app.eleves add column if not exists langue int",
+  "alter table app.eleves add column if not exists orphelin int",
+  "alter table app.eleves add column if not exists handicap int",
+  "alter table app.eleves add column if not exists motif_entree int",
+  "alter table app.eleves add column if not exists statut_planete int",
+  "alter table app.classes add column if not exists niveau_planete text",
+  "alter table app.classes add column if not exists type_classe text",
+  "alter table app.enseignants add column if not exists corps text",
+  "alter table app.enseignants add column if not exists statut_agent text",
+  "alter table app.etablissement add column if not exists planete jsonb not null default '{}'",
+];
+let PLANETE_PRET = false;
+const planetePret = async () => {
+  if (!PLANETE_PRET) {
+    const r = await one(`select count(*)::int as n from information_schema.columns where table_schema='app' and (
+      (table_name='eleves' and column_name='statut_planete') or (table_name='classes' and column_name='type_classe')
+      or (table_name='enseignants' and column_name='statut_agent') or (table_name='etablissement' and column_name='planete'))`);
+    PLANETE_PRET = r?.n === 4;
+  }
+  return PLANETE_PRET;
+};
+const CHAMPS_V12 = { eleves: PL.CHAMPS_ELEVE, classes: ["niveau_planete", "type_classe"], enseignants: ["corps", "statut_agent"] };
+const sansV12 = async (d, table) => { if (!(await planetePret())) for (const k of CHAMPS_V12[table]) delete d[k]; return d; };
+const colsClasse = async () => ((await planetePret()) ? COLS_CLASSE : COLS_CLASSE.filter((c) => !CHAMPS_V12.classes.includes(c)));
+const exigePlanete = async () => { if (!(await planetePret())) fail(409, "PLANETE n'est pas encore activé : la direction l'active une fois depuis la page PLANETE."); };
+route("POST", "/planete/activer", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  await tx(COLS_PLANETE_SQL.map((x) => [x]));
+  PLANETE_PRET = false;
+  await planetePret();
+  return { ok: true };
+});
+const verifClassePl = async (d) => { await sansV12(d, "classes"); controleClassePl(d); };
+const controleClassePl = (d) => {
+  if ("niveau_planete" in d && d.niveau_planete != null && !PL.NIVEAUX.includes(d.niveau_planete)) fail(400, "Niveau PLANETE invalide (PS, MS, GS, CI, CP, CE1, CE2, CM1 ou CM2).");
+  if ("type_classe" in d && d.type_classe != null && !PL.CODES.type_classe[d.type_classe]) fail(400, "Type de classe : flux unique ou multigrade.");
+};
+const verifAgentPl = async (d) => {
+  await sansV12(d, "enseignants");
+  if ("statut_agent" in d && d.statut_agent != null && !PL.STATUTS_AGENT.includes(d.statut_agent)) fail(400, "Statut de l'agent : titulaire ou contractuel.");
+  if ("corps" in d && d.corps != null) d.corps = String(d.corps).trim().slice(0, 120) || null;
+};
+const verifElevePl = async (d) => (await sansV12(d, "eleves"), Object.assign(d, plOk(PL.valeursEleve, d)));
+
+const donneesPlanete = async (ctx) => {
+  await exigePlanete();
+  const annee = await anneeCourante(ctx.query?.annee_id);
+  if (!annee) fail(400, "Aucune année scolaire active : activez l'année en cours dans les paramètres.");
+  const [[a], eleves, classes, [etab]] = await tx([
+    ["select id, libelle, debut::text as debut, fin::text as fin from app.annees where id=$1", [annee]],
+    [`select e.id, e.matricule, e.prenom, e.nom, e.sexe, e.date_naissance::text as date_naissance, e.lieu_naissance, e.extrait_naissance,
+        e.nationalite, e.langue, e.orphelin, e.handicap, e.motif_entree, e.statut_planete, i.classe_id, i.type as type_inscription,
+        (select p.classe_id from app.inscriptions p join app.annees ap on ap.id=p.annee_id
+          where p.eleve_id=e.id and ap.debut < a.debut order by ap.debut desc limit 1) as classe_avant
+      from app.inscriptions i join app.eleves e on e.id=i.eleve_id join app.annees a on a.id=i.annee_id
+      where i.annee_id=$1 and i.statut='active' order by e.nom, e.prenom`, [annee]],
+    ["select id, nom, cycle, ordre, niveau_planete, type_classe, annee_id from app.classes order by ordre, nom"],
+    ["select nom, ville, adresse, telephones, email, directeur, planete from app.etablissement where id=1"],
+  ]);
+  if (!a) fail(404, "Année scolaire introuvable.");
+  const ok = await classesAutorisees(ctx);
+  const el = ok ? eleves.filter((e) => ok.includes(e.classe_id)) : eleves;
+  const cl = ok ? classes.filter((c) => c.annee_id !== annee || ok.includes(c.id)) : classes;
+  return { annee: a, etab: etab || {}, s: PL.synthese(el, cl, annee, `${a.debut.slice(0, 4)}-12-31`) };
+};
+
+// Personnel tel que PLANETE le compte : administratif / enseignant (H / F), titulaires / contractuels, corps.
+const personnelPlanete = async () => {
+  const rows = await q("select id, prenom, nom, sexe, service, poste, corps, statut_agent, contrat from app.enseignants where statut='actif' order by nom, prenom");
+  const cats = { administratif: { h: 0, f: 0 }, enseignant: { h: 0, f: 0 }, service: { h: 0, f: 0 } };
+  let titulaires = 0, contractuels = 0;
+  const a_completer = [];
+  for (const p of rows) {
+    const cat = PL.categoriePersonnel(p.service);
+    cats[cat][p.sexe === "F" ? "f" : "h"]++;
+    if (cat === "enseignant") { if (p.statut_agent === "titulaire") titulaires++; else if (p.statut_agent === "contractuel") contractuels++; }
+    const manque = [];
+    if (!p.sexe) manque.push("sexe");
+    if (cat !== "service" && !p.corps) manque.push("corps");
+    if (cat === "enseignant" && !p.statut_agent) manque.push("titulaire ou contractuel");
+    if (manque.length) a_completer.push({ id: p.id, prenom: p.prenom, nom: p.nom, categorie: cat, manque });
+  }
+  return { total: rows.length, categories: cats, titulaires, contractuels, a_completer };
+};
+
+const alerteEleve = (x, classes) => ({ id: x.id, prenom: x.prenom, nom: x.nom, classe: classes.get(x.classe_id) || "", date_naissance: x.date_naissance, age: x.age, controle: x.controle_date });
+
+route("GET", "/planete", async (ctx) => {
+  exige(ctx, "eleves.lire");
+  const { annee, etab, s } = await donneesPlanete(ctx);
+  const noms = new Map(s.classes.map((c) => [c.id, c.nom]));
+  const fiche = etab.planete || {};
+  const limite = (l) => l.slice(0, 400);
+  return {
+    annee, ecole: { nom: etab.nom, ville: etab.ville, adresse: etab.adresse, telephones: etab.telephones, email: etab.email, directeur: etab.directeur },
+    fiche, remplie: PL.ficheRemplie(fiche), classes: s.classes, totaux: s.totaux,
+    alertes: {
+      sans_extrait: limite(s.lignes.filter((x) => x.extrait_naissance === false).map((x) => alerteEleve(x, noms))),
+      dates: limite(s.lignes.filter((x) => x.controle_date === "invalide" || x.controle_date === "manquante").map((x) => alerteEleve(x, noms))),
+      a_verifier: limite(s.lignes.filter((x) => x.controle_date === "a_verifier").map((x) => alerteEleve(x, noms))),
+    },
+    personnel: peutVoirPersonnel(ctx.user) ? await personnelPlanete() : null,
+  };
+});
+
+// Résumé pour le tableau de bord (alerte « régularisation des données élèves »).
+route("GET", "/planete/resume", async (ctx) => {
+  exige(ctx, "eleves.lire");
+  if (!(await planetePret())) return { pas_pret: true };
+  const { etab, s } = await donneesPlanete(ctx);
+  return { totaux: s.totaux, code_ecole: etab.planete?.code_ecole || null, remplie: PL.ficheRemplie(etab.planete || {}) };
+});
+
+// Élèves d'une classe (ou de toutes) avec leurs informations PLANETE : saisie rapide et export.
+route("GET", "/planete/eleves", async (ctx) => {
+  exige(ctx, "eleves.lire");
+  const { annee, etab, s } = await donneesPlanete(ctx);
+  const cid = ctx.query.classe_id ? Number(ctx.query.classe_id) : null;
+  const lignes = s.lignes.filter((x) => !cid || x.classe_id === cid).map((x) => ({
+    id: x.id, matricule: x.matricule, prenom: x.prenom, nom: x.nom, sexe: x.sexe, date_naissance: x.date_naissance, lieu_naissance: x.lieu_naissance,
+    age: x.age, extrait_naissance: x.extrait_naissance, nationalite: x.nationalite, langue: x.langue, orphelin: x.orphelin, handicap: x.handicap,
+    motif_entree: x.motif_entree, statut_planete: x.statut_planete, statut: x.statut, niveau: x.niveau, classe_id: x.classe_id, controle_date: x.controle_date,
+  }));
+  return { annee, ecole: { nom: etab.nom, code_ecole: etab.planete?.code_ecole || null }, classes: s.classes, eleves: lignes };
+});
+
+// Saisie groupée : extrait de naissance, statut, nationalité… (et date / lieu de naissance pour corriger).
+route("PUT", "/planete/eleves", async (ctx) => {
+  exige(ctx, "eleves.ecrire");
+  await exigePlanete();
+  const liste = Array.isArray(ctx.body?.eleves) ? ctx.body.eleves : [];
+  if (!liste.length) fail(400, "Rien à enregistrer.");
+  if (liste.length > 600) fail(400, "Trop d'élèves à la fois (600 au plus).");
+  const ok = await classesAutorisees(ctx);
+  if (ok) {
+    const ids = liste.map((x) => Number(x.id)).filter(Number.isInteger);
+    const r = await q("select distinct eleve_id from app.inscriptions where eleve_id = any($1::int[]) and classe_id = any($2::int[])", [`{${ids.join(",")}}`, `{${ok.join(",")}}`]);
+    if (r.length !== new Set(ids).size) fail(403, "Vous n'avez accès qu'aux élèves de votre classe.");
+  }
+  const ops = [];
+  for (const x of liste) {
+    const id = Number(x.id);
+    if (!Number.isInteger(id)) fail(400, "Élève invalide.");
+    const d = plOk(PL.valeursEleve, x);
+    if ("lieu_naissance" in x) d.lieu_naissance = x.lieu_naissance == null ? null : String(x.lieu_naissance).trim().slice(0, 120) || null;
+    if ("date_naissance" in x) {
+      const v = x.date_naissance ? String(x.date_naissance).slice(0, 10) : null;
+      if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(400, "Date de naissance : format aaaa-mm-jj.");
+      d.date_naissance = v;
+    }
+    if ("sexe" in x) { if (x.sexe != null && !["F", "M"].includes(x.sexe)) fail(400, "Sexe : F ou M."); d.sexe = x.sexe; }
+    if (Object.keys(d).length) ops.push(updateSql("app.eleves", id, d, ", updated_at=now()"));
+  }
+  if (!ops.length) fail(400, "Rien à enregistrer.");
+  await tx(ops);
+  await journal(ctx, "modification_planete", "eleve", null, { eleves: ops.length });
+  return { ok: true, eleves: ops.length };
+});
+
+route("PUT", "/planete/fiche", async (ctx) => {
+  exige(ctx, "etablissement.ecrire");
+  await exigePlanete();
+  const f = plOk(PL.ficheValide, ctx.body || {});
+  if (!Object.keys(f).length) fail(400, "Rien à enregistrer.");
+  const r = await one("update app.etablissement set planete = coalesce(planete, '{}'::jsonb) || $1::jsonb, updated_at=now() where id=1 returning planete", [f]);
+  await journal(ctx, "modification_planete", "etablissement", 1, { champs: Object.keys(f) });
+  return { fiche: r.planete, remplie: PL.ficheRemplie(r.planete) };
+});
+
+// Niveau PLANETE et type de chaque classe (en une fois).
+route("PUT", "/planete/classes", async (ctx) => {
+  exige(ctx, "classes.ecrire");
+  await exigePlanete();
+  const liste = Array.isArray(ctx.body?.classes) ? ctx.body.classes : [];
+  const ops = liste.map((x) => {
+    const d = pick(x, ["niveau_planete", "type_classe"]);
+    controleClassePl(d);
+    if (!Number.isInteger(Number(x.id)) || !Object.keys(d).length) fail(400, "Classe invalide.");
+    return updateSql("app.classes", Number(x.id), d);
+  });
+  if (!ops.length) fail(400, "Rien à enregistrer.");
+  await tx(ops);
+  await journal(ctx, "modification_planete", "classe", null, { classes: ops.length });
+  return { ok: true };
+});
 
 // ── Santé ─────────────────────────────────────────────────────────────────
 route("GET", "/", async () => {

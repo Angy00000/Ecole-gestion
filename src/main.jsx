@@ -60,7 +60,7 @@ if (installe) {
 const qc = new QueryClient({
   defaultOptions: {
     // networkMode « always » : sans internet, les requêtes passent quand même par la copie gardée sur l'appareil.
-    queries: { staleTime: 30e3, networkMode: "always", retry: (n, e) => e?.status !== 401 && e?.status !== 403 && e?.status !== 0 && n < 2, refetchOnWindowFocus: true },
+    queries: { staleTime: 30e3, networkMode: "always", retry: (n, e) => e?.status !== 401 && e?.status !== 403 && e?.status !== 409 && e?.status !== 0 && n < 2, refetchOnWindowFocus: true },
     mutations: { networkMode: "always" },
   },
 });

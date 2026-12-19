@@ -49,6 +49,8 @@ export default function Dashboard() {
     queryKey: ["dashboard", s.annee?.id],
     queryFn: () => api.get("/dashboard", { annee_id: s.annee?.id }),
   });
+  // Régularisation des données élèves pour PLANETE (comme le tableau de bord de la plateforme de l'État).
+  const pl = useQuery({ queryKey: ["planete", "resume"], queryFn: () => api.get("/planete/resume"), enabled: s.peut("eleves.lire"), staleTime: 5 * 60e3 });
 
   if (isLoading) return <Spinner />;
   if (error) return <ErrorBox error={error} />;
@@ -63,6 +65,22 @@ export default function Dashboard() {
   return (
     <div className="dash" style={{ marginTop: 14 }}>
       <MiseEnRoute />
+      {pl.data?.totaux && (() => {
+        const t = pl.data.totaux, sans = t.sans_extrait.f + t.sans_extrait.g, dates = t.dates_invalides + t.sans_date;
+        if (!sans && !dates && !t.extrait_inconnu && pl.data.code_ecole) return null;
+        return (
+          <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
+            <AlertTriangle size={18} />
+            <span style={{ flex: 1 }}><strong>PLANETE : </strong>{[
+              sans && `${sans} élève${sans > 1 ? "s" : ""} sans acte de naissance`,
+              dates && `${dates} date${dates > 1 ? "s" : ""} de naissance à corriger`,
+              t.extrait_inconnu && `extrait non renseigné pour ${t.extrait_inconnu} élève${t.extrait_inconnu > 1 ? "s" : ""}`,
+              !pl.data.code_ecole && "code école PLANETE à saisir",
+            ].filter(Boolean).join(" · ")}.</span>
+            <Link className="btn sm" to="/planete">Voir</Link>
+          </div>
+        );
+      })()}
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
       {data.documents?.conformite && <Conformite c={data.documents.conformite} />}
       {data.documents?.echeances?.length > 0 && (

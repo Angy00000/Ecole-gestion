@@ -5,7 +5,8 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, today, moisLong, MODES } from "../lib/format";
 import { Modal, Field, Input, Select, Textarea, Money, ErrorBox, useToast } from "../components/ui";
-import { User, Users, GraduationCap, NotebookPen, UserPlus, Pencil, Wallet } from "lucide-react";
+import { User, Users, GraduationCap, NotebookPen, UserPlus, Pencil, Wallet, Landmark } from "lucide-react";
+import { MOTIFS, NATIONALITES, LANGUES, ORPHELIN, HANDICAPS } from "../lib/planete";
 import TarifScolarite, { ReductionInscription } from "../components/TarifScolarite";
 const Sec = ({ icon: I, tone, title, sub, children }) => (
   <section className="form-section">
@@ -19,7 +20,9 @@ const VIDE = {
   pere_prenom: "", pere_nom: "", pere_profession: "", pere_telephone: "",
   mere_prenom: "", mere_nom: "", mere_profession: "", mere_telephone: "",
   tuteur_nom: "", tuteur_telephone: "", observations: "", prescolaire: false,
+  extrait_naissance: null, nationalite: null, langue: null, orphelin: null, handicap: null, motif_entree: null, statut_planete: null,
 };
+const num = (x) => (x === "" ? null : Number(x));
 
 // Création (avec inscription) ou modification d'un élève.
 export const estCI = (nom) => /^CI[A-Z0-9]?$/.test(String(nom || "").toUpperCase().replace(/[\s\-_.]/g, ""));
@@ -230,6 +233,23 @@ export default function EleveForm({ eleve, classeActuelle, onClose, onSaved }) {
             </>}
           </Sec>
         )}
+
+        <Sec icon={Landmark} tone="gold" title="PLANETE" sub="Informations demandées par la plateforme de l'État. Le statut passant / redoublant est calculé tout seul.">
+          <div className="grid g4">
+            <Field label="Extrait de naissance">
+              <div className="seg full" role="radiogroup">
+                <button type="button" className={v.extrait_naissance === true ? "on" : ""} onClick={() => setV({ ...v, extrait_naissance: v.extrait_naissance === true ? null : true })}>Oui</button>
+                <button type="button" className={v.extrait_naissance === false ? "on" : ""} onClick={() => setV({ ...v, extrait_naissance: v.extrait_naissance === false ? null : false })}>Non</button>
+              </div>
+            </Field>
+            <Field label="Nationalité"><Select value={v.nationalite ?? ""} onChange={(e) => setV({ ...v, nationalite: e.target.value || null })}><option value="">—</option>{Object.entries(NATIONALITES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            <Field label="Motif d'entrée"><Select value={v.motif_entree ?? ""} onChange={(e) => setV({ ...v, motif_entree: num(e.target.value) })}><option value="">—</option>{Object.entries(MOTIFS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            <Field label="Statut PLANETE"><Select value={v.statut_planete ?? ""} onChange={(e) => setV({ ...v, statut_planete: num(e.target.value) })}><option value="">Automatique</option><option value="60">Passant</option><option value="70">Redoublant</option></Select></Field>
+            <Field label="Première langue parlée"><Select value={v.langue ?? ""} onChange={(e) => setV({ ...v, langue: num(e.target.value) })}><option value="">—</option>{Object.entries(LANGUES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            <Field label="Orphelin"><Select value={v.orphelin ?? ""} onChange={(e) => setV({ ...v, orphelin: num(e.target.value) })}><option value="">—</option>{Object.entries(ORPHELIN).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+            <Field label="Handicap"><Select value={v.handicap ?? ""} onChange={(e) => setV({ ...v, handicap: num(e.target.value) })}><option value="">—</option>{Object.entries(HANDICAPS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          </div>
+        </Sec>
 
         <Sec icon={NotebookPen} tone="azure" title="Observations">
           <Textarea value={v.observations || ""} onChange={set("observations")} placeholder="Santé, allergies, personne autorisée à récupérer l'enfant…" />

@@ -5,6 +5,7 @@ import Matieres from "../components/Matieres";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { fcfa, CYCLES } from "../lib/format";
+import { NIVEAUX, TYPES_CLASSE } from "../lib/planete";
 import { Modal, Field, Input, Select, Money, Spinner, ErrorBox, Empty, Confirm, useToast, PageHead } from "../components/ui";
 const Sec = ({ icon: I, tone, title, sub, children }) => (
   <section className="form-section">
@@ -65,6 +66,14 @@ function ClasseForm({ classe, onClose }) {
           <Field label="Moyennes sur" hint="Barème des bulletins"><Select value={v.bareme} onChange={(e) => setV({ ...v, bareme: Number(e.target.value) })}><option value={10}>10</option><option value={20}>20</option></Select></Field>
         </div>
         </Sec>
+        {v.cycle !== "garderie" && <Sec icon={Settings2} tone="teal" title="PLANETE" sub="Niveau de la classe sur la plateforme de l'État (fichiers d'import des élèves).">
+          <div className="grid g4">
+            <Field label="Niveau PLANETE" hint="Vide : déduit du nom de la classe (ex. « CE1 A » → CE1).">
+              <Select value={v.niveau_planete || ""} onChange={(e) => setV({ ...v, niveau_planete: e.target.value || null })}><option value="">Automatique</option>{NIVEAUX.map((n) => <option key={n} value={n}>{n}</option>)}</Select>
+            </Field>
+            <Field label="Type de classe"><Select value={v.type_classe || ""} onChange={(e) => setV({ ...v, type_classe: e.target.value || null })}><option value="">—</option>{Object.entries(TYPES_CLASSE).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></Field>
+          </div>
+        </Sec>}
         <Sec icon={Receipt} tone="gold" title="Frais d'inscription">
           <div className="grid g3">
             <Field label="Droit d'inscription"><Money {...m("frais_inscription")} /></Field>

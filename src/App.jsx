@@ -7,6 +7,7 @@ import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Eleves from "./pages/Eleves";
+import Planete from "./pages/Planete";
 import EleveFiche from "./pages/EleveFiche";
 import Classes from "./pages/Classes";
 import Parametres from "./pages/Parametres";
@@ -94,6 +95,7 @@ export default function App() {
           <Route path="classes" element={<Classes />} />
           <Route path="imprimes" element={<Vierges />} />
           <Route path="listes" element={<Listes />} />
+          {s.peut("eleves.lire") && <Route path="planete" element={<Planete />} />}
           <Route path="parametres/*" element={<Parametres />} />
           <Route path="reunions" element={<Reunions />} />
           <Route path="reunions/:id" element={<ReunionFiche />} />

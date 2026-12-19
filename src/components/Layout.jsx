@@ -19,6 +19,7 @@ const NAV = [
   { to: "/classes", label: "Classes et tarifs", icon: School },
   { to: "/listes", label: "Listes et états", icon: ListChecks },
   { to: "/imprimes", label: "Imprimés vierges", icon: FileStack },
+  { to: "/planete", label: "PLANETE", icon: Landmark, droit: "eleves.lire" },
   { group: "Finances" },
   { to: "/paiements", label: "Encaissements", icon: Wallet, droit: ["finances.lire", "finances.encaisser"] },
   { to: "/caisse", label: "Caisse", icon: Landmark, droit: "finances.lire" },
