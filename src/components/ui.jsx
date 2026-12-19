@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { X, CheckCircle2, AlertCircle, Inbox } from "lucide-react";
+import { Children, Fragment, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { MoreHorizontal, X, CheckCircle2, AlertCircle, Inbox } from "lucide-react";
 
 // ── Messages éphémères ──
 const ToastCtx = createContext(() => {});
@@ -105,9 +105,45 @@ export function useForm(initial) {
   return [values, set, setValues];
 }
 
+// Boutons du haut de page : le bouton principal reste visible, les autres (s'il y en a plus de 2)
+// sont rangés dans « Autres actions », pour une page moins chargée. Aucun bouton n'est retiré.
+function aplatir(children) {
+  const out = [];
+  Children.forEach(children, (c) => {
+    if (isValidElement(c) && c.type === Fragment) out.push(...aplatir(c.props.children));
+    else if (c !== null && c !== undefined && c !== false && c !== "") out.push(c);
+  });
+  return out;
+}
+const rangeable = (c) => isValidElement(c) && (c.type === "button" || c.type === "a" || (typeof c.type !== "string" && c.props?.to))
+  && typeof c.props?.className === "string" && /\bbtn\b/.test(c.props.className) && !/\b(primary|gold)\b/.test(c.props.className);
+function Actions({ children }) {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const f = (e) => { if (ref.current && !ref.current.contains(e.target)) setOuvert(false); };
+    document.addEventListener("mousedown", f); document.addEventListener("touchstart", f);
+    return () => { document.removeEventListener("mousedown", f); document.removeEventListener("touchstart", f); };
+  }, [ouvert]);
+  const items = aplatir(children);
+  const autres = items.filter(rangeable);
+  if (autres.length <= 2) return <div className="actions">{children}</div>;
+  const visibles = items.filter((c) => !autres.includes(c));
+  return (
+    <div className="actions">
+      <div className="plus" ref={ref}>
+        <button type="button" className="btn" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}><MoreHorizontal size={17} />Autres actions</button>
+        {ouvert && <div className="plus-menu" onClick={() => setTimeout(() => setOuvert(false), 0)}>{autres.map((c, i) => cloneElement(c, { key: c.key ?? `a${i}` }))}</div>}
+      </div>
+      {visibles.map((c, i) => isValidElement(c) ? cloneElement(c, { key: c.key ?? `v${i}` }) : c)}
+    </div>
+  );
+}
+
 export function PageHead({ title, sub, children, back }) {
   useEffect(() => { if (title) document.title = `${title} — ESJBM`; }, [title]);
-  if (!title) return children ? <div className="page-head" style={{ justifyContent: "flex-end" }}><div className="actions">{children}</div></div> : null;
+  if (!title) return children ? <div className="page-head" style={{ justifyContent: "flex-end" }}><Actions>{children}</Actions></div> : null;
   return (
     <div className="page-head">
       <div className="t">
@@ -115,7 +151,7 @@ export function PageHead({ title, sub, children, back }) {
         <h1>{title}</h1>
         {sub && <p>{sub}</p>}
       </div>
-      {children && <div className="actions">{children}</div>}
+      {children && <Actions>{children}</Actions>}
     </div>
   );
 }

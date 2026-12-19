@@ -1860,3 +1860,15 @@ tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--surf
   .table.table-cartes > tbody > tr.click:hover td { background: transparent; }
   .table-wrap:has(> .table-cartes) { overflow: visible; }
 }
+
+/* « Autres actions » en haut des pages */
+.plus { position: relative; }
+.plus-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 70; min-width: 260px; display: flex; flex-direction: column; gap: 4px; padding: 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--sh-pop, 0 12px 32px rgba(0,0,0,.14)); }
+.plus-menu > .btn { width: 100%; justify-content: flex-start; border-color: transparent; box-shadow: none; background: none; }
+.plus-menu > .btn:hover { background: var(--surface-2); }
+.plus-menu .hide-m { display: inline !important; }
+@media (max-width: 760px) {
+  .plus { flex: 1 1 auto; }
+  .plus > .btn { width: 100%; justify-content: center; }
+  .plus-menu { left: 0; right: 0; min-width: 0; }
+}
