@@ -139,6 +139,20 @@ const ADMINISTRATIF = new Set(["direction", "administration", "surveillance", "m
 export const categoriePersonnel = (service) => (service === "enseignant" || !service ? "enseignant" : ADMINISTRATIF.has(service) ? "administratif" : "service");
 export const STATUTS_AGENT = ["titulaire", "contractuel"];
 
+// PLANETE sépare l'élémentaire (CI à CM2) et le préscolaire (PS, MS, GS). Une classe sans niveau PLANETE
+// suit son cycle dans le logiciel ; collège et lycée ne sont dans aucun des deux.
+export const PRESCOLAIRE = ["PS", "MS", "GS"];
+export const CYCLES_PLANETE = ["elementaire", "prescolaire"];
+export const cycleClasse = (c) => {
+  if (!c) return null;
+  const n = niveauDe(c);
+  if (PRESCOLAIRE.includes(n)) return "prescolaire";
+  if (ELEMENTAIRE.includes(n)) return "elementaire";
+  if (c.cycle === "prescolaire" || c.cycle === "garderie") return "prescolaire";
+  if (c.cycle === "college" || c.cycle === "lycee" || c.cycle === "secondaire") return null;
+  return "elementaire";
+};
+
 // Synthèse PLANETE d'une école, à partir des élèves de l'année (inscriptions actives) et des classes.
 //  eleves : [{ id, prenom, nom, sexe, date_naissance, lieu_naissance, extrait_naissance, statut_planete, classe_id, classe_avant }]
 //  classes : toutes les classes (toutes années) [{ id, nom, niveau_planete, cycle, annee_id }]

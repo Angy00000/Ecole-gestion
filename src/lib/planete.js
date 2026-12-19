@@ -4,6 +4,7 @@
 
 export const NIVEAUX = ["PS", "MS", "GS", "CI", "CP", "CE1", "CE2", "CM1", "CM2"];
 export const ELEMENTAIRE = ["CI", "CP", "CE1", "CE2", "CM1", "CM2"];
+export const CYCLES_PLANETE = { elementaire: "Élémentaire (CI à CM2)", prescolaire: "Préscolaire (PS, MS, GS)" };
 export const STATUTS = { 60: "Passant", 70: "Redoublant" };
 export const MOTIFS = { 10: "Orienté", 20: "Transfert", 30: "Examen" };
 export const NATIONALITES = { SN: "Sénégal", Autre: "Autre que Sénégal" };

@@ -4136,9 +4136,18 @@ const donneesPlanete = async (ctx) => {
   ]);
   if (!a) fail(404, "Année scolaire introuvable.");
   const ok = await classesAutorisees(ctx);
-  const el = ok ? eleves.filter((e) => ok.includes(e.classe_id)) : eleves;
-  const cl = ok ? classes.filter((c) => c.annee_id !== annee || ok.includes(c.id)) : classes;
-  return { annee: a, etab: etab || {}, s: PL.synthese(el, cl, annee, `${a.debut.slice(0, 4)}-12-31`) };
+  let el = ok ? eleves.filter((e) => ok.includes(e.classe_id)) : eleves;
+  let cl = ok ? classes.filter((c) => c.annee_id !== annee || ok.includes(c.id)) : classes;
+  // Élémentaire et préscolaire séparés, comme sur PLANETE (?cycle=elementaire|prescolaire ; sans : toute l'école).
+  const cycleDe = new Map(cl.map((c) => [c.id, PL.cycleClasse(c)]));
+  const cycles = { elementaire: 0, prescolaire: 0 };
+  for (const e of el) { const k = cycleDe.get(e.classe_id); if (k in cycles) cycles[k]++; }
+  const cycle = PL.CYCLES_PLANETE.includes(ctx.query?.cycle) ? ctx.query.cycle : null;
+  if (cycle) {
+    el = el.filter((e) => cycleDe.get(e.classe_id) === cycle);
+    cl = cl.filter((c) => c.annee_id !== annee || cycleDe.get(c.id) === cycle);
+  }
+  return { annee: a, etab: etab || {}, cycle, cycles, s: PL.synthese(el, cl, annee, `${a.debut.slice(0, 4)}-12-31`) };
 };
 
 // Personnel tel que PLANETE le compte : administratif / enseignant (H / F), titulaires / contractuels, corps.
@@ -4164,13 +4173,13 @@ const alerteEleve = (x, classes) => ({ id: x.id, prenom: x.prenom, nom: x.nom, c
 
 route("GET", "/planete", async (ctx) => {
   exige(ctx, "eleves.lire");
-  const { annee, etab, s } = await donneesPlanete(ctx);
+  const { annee, etab, s, cycle, cycles } = await donneesPlanete(ctx);
   const noms = new Map(s.classes.map((c) => [c.id, c.nom]));
   const fiche = etab.planete || {};
   const limite = (l) => l.slice(0, 400);
   return {
     annee, ecole: { nom: etab.nom, ville: etab.ville, adresse: etab.adresse, telephones: etab.telephones, email: etab.email, directeur: etab.directeur },
-    fiche, remplie: PL.ficheRemplie(fiche), classes: s.classes, totaux: s.totaux,
+    cycle, cycles, fiche, remplie: PL.ficheRemplie(fiche), classes: s.classes, totaux: s.totaux,
     alertes: {
       sans_extrait: limite(s.lignes.filter((x) => x.extrait_naissance === false).map((x) => alerteEleve(x, noms))),
       dates: limite(s.lignes.filter((x) => x.controle_date === "invalide" || x.controle_date === "manquante").map((x) => alerteEleve(x, noms))),

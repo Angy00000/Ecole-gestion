@@ -12,7 +12,7 @@ const sigle = (n) => {
   return mots.map((m) => m[0].toUpperCase()).join("").normalize("NFD").replace(/[\u0300-\u036f]/g, "").slice(0, 6);
 };
 import {
-  NIVEAUX, ELEMENTAIRE, STATUTS, MOTIFS, NATIONALITES, LANGUES, ORPHELIN, HANDICAPS, TYPES_CLASSE, FICHE, FORMATS,
+  NIVEAUX, ELEMENTAIRE, CYCLES_PLANETE, STATUTS, MOTIFS, NATIONALITES, LANGUES, ORPHELIN, HANDICAPS, TYPES_CLASSE, FICHE, FORMATS,
   ouiNon, nb, fichierClasse, zipClasses, nomFichier, telecharger, manques, fichierPersonnel, nomFichierPersonnel,
 } from "../lib/planete";
 
@@ -285,15 +285,14 @@ function ExportPersonnel() {
 }
 
 // ── Export au format d'import PLANETE ─────────────────────────────────────
-function Export({ data }) {
+function Export({ data, cycle }) {
   const s = useSession();
   const toast = useToast();
   const [format, setFormat] = useState(() => localStorage.getItem("es_planete_format") || "mots");
-  const [elem, setElem] = useState(true);
   const [busy, setBusy] = useState(null);
   const q = useQuery({ queryKey: ["planete", "eleves", "tous"], queryFn: () => api.get("/planete/eleves") });
   useEffect(() => { localStorage.setItem("es_planete_format", format); }, [format]);
-  const classes = useMemo(() => data.classes.filter((c) => !elem || ELEMENTAIRE.includes(c.niveau)), [data.classes, elem]);
+  const classes = data.classes;
   const eleves = q.data?.eleves || [];
   const code = data.fiche?.code_ecole || "";
   const nom = nomFichier(code || sigle(data.ecole?.nom || ""), data.annee?.libelle);
@@ -305,7 +304,7 @@ function Export({ data }) {
   };
   const toutes = async () => {
     setBusy("zip");
-    try { telecharger(await zipClasses({ classes, eleves, codeEcole: code, nomEcole: data.ecole?.nom, nom, format }), nom.replace(/\.xlsx$/, "_par_classe.zip")); }
+    try { telecharger(await zipClasses({ classes, eleves, codeEcole: code, nomEcole: data.ecole?.nom, nom, format }), nom.replace(/\.xlsx$/, `_${cycle}_par_classe.zip`)); }
     catch (e) { toast(e.message, "error"); }
     setBusy(null);
   };
@@ -317,7 +316,7 @@ function Export({ data }) {
           <Field label="Valeurs dans le fichier" hint="Le modèle PLANETE propose Homme / Femme et Passant / Redoublant dans ses listes ; ses en-têtes parlent de H / F et 60 / 70. Si PLANETE refuse un fichier, essayez l'autre format.">
             <Select value={format} onChange={(e) => setFormat(e.target.value)}>{Object.entries(FORMATS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
           </Field>
-          <Field label="Classes"><label className="check" style={{ minHeight: 40, alignItems: "center" }}><input type="checkbox" checked={elem} onChange={(e) => setElem(e.target.checked)} />Seulement l'élémentaire (CI à CM2)</label></Field>
+          <Field label="Classes">{cycle === "prescolaire" ? "Préscolaire (PS, MS, GS)" : "Élémentaire (CI à CM2)"}<span className="small muted"> · changez avec le choix en haut de la page</span></Field>
         </div>
         <p className="small muted" style={{ margin: "8px 0 0" }}>Un fichier par classe, au modèle officiel, nommé « {nom} ». PLANETE importe classe par classe et renomme le fichier lui-même.</p>
       </div></div>
@@ -364,7 +363,11 @@ export default function Planete() {
   const [params, setParams] = useSearchParams();
   const onglet = params.get("onglet") || "apercu";
   const setOnglet = (o) => setParams((p) => { const x = new URLSearchParams(p); x.set("onglet", o); return x; });
-  const { data, isLoading, error } = useQuery({ queryKey: ["planete", "synthese"], queryFn: () => api.get("/planete") });
+  // Comme sur PLANETE : l'élémentaire et le préscolaire se traitent à part.
+  const cycle = params.get("cycle") === "prescolaire" ? "prescolaire" : "elementaire";
+  const setCycle = (c) => setParams((p) => { const x = new URLSearchParams(p); x.set("cycle", c); x.delete("classe"); return x; });
+  const { data, isLoading, error } = useQuery({ queryKey: ["planete", "synthese", cycle], queryFn: () => api.get("/planete", { cycle }) });
+  const parCycle = ["apercu", "eleves", "export"].includes(onglet);
   return (
     <>
       <PageHead title="PLANETE" sub={data ? `Préparer la déclaration de l'école sur PLANETE 3 · ${data.annee?.libelle || ""}` : "Préparer la déclaration de l'école sur PLANETE 3"}>
@@ -373,13 +376,16 @@ export default function Planete() {
       <div className="tabs" role="tablist">
         {ONGLETS.map(([k, l, I]) => <button key={k} role="tab" className={onglet === k ? "on" : ""} onClick={() => setOnglet(k)}><I size={16} />{l}</button>)}
       </div>
+      {parCycle && <div className="seg" role="radiogroup" aria-label="Cycle" style={{ margin: "0 0 16px" }}>
+        {Object.entries(CYCLES_PLANETE).map(([k, l]) => <button key={k} type="button" className={cycle === k ? "on" : ""} onClick={() => setCycle(k)}>{l}{data?.cycles ? ` · ${data.cycles[k]} élève${data.cycles[k] > 1 ? "s" : ""}` : ""}</button>)}
+      </div>}
       {isLoading ? <Spinner /> : error?.status === 409 ? <Activer /> : error ? <ErrorBox error={error} /> : (
         <>
           {onglet === "apercu" && <Apercu data={data} onOnglet={setOnglet} />}
-          {onglet === "eleves" && (data.classes.length ? <Completer classes={data.classes} /> : <Empty icon={Users} title="Aucune classe cette année" />)}
+          {onglet === "eleves" && (data.classes.length ? <Completer key={cycle} classes={data.classes} /> : <Empty icon={Users} title={cycle === "prescolaire" ? "Aucune classe de préscolaire cette année" : "Aucune classe d'élémentaire cette année"} />)}
           {onglet === "fiche" && <Fiche key={JSON.stringify(data.fiche)} data={data} />}
           {onglet === "personnel" && <Personnel p={data.personnel} />}
-          {onglet === "export" && <Export data={data} />}
+          {onglet === "export" && <Export data={data} cycle={cycle} />}
         </>
       )}
     </>
