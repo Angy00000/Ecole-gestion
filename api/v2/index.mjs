@@ -4,7 +4,7 @@ import zlib from "node:zlib";
 //  Fonction Vercel (déployée avec le site). Aucune dépendance : SQL via l'endpoint HTTP Neon.
 // ═══════════════════════════════════════════════════════════════════════════
 import crypto from "node:crypto";
-import * as PL from "./planete.mjs";
+import * as PL from "./_planete.mjs";
 
 // ── SQL ────────────────────────────────────────────────────────────────────
 const CONN = process.env.DATABASE_URL;
