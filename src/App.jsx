@@ -11,6 +11,7 @@ import Planete from "./pages/Planete";
 import EspaceDirecteur from "./pages/directeur/EspaceDirecteur";
 import ImpressionDirecteur from "./pages/directeur/ImpressionDirecteur";
 import { MonCahierJournal, MaRemediation } from "./pages/EspaceProfPlanete";
+import Programme from "./pages/Programme";
 import EleveFiche from "./pages/EleveFiche";
 import Classes from "./pages/Classes";
 import Parametres from "./pages/Parametres";
@@ -65,6 +66,7 @@ export default function App() {
         <Route index element={<EspaceProf />} />
         <Route path="cahier-journal" element={<MonCahierJournal />} />
         <Route path="remediation" element={<MaRemediation />} />
+        <Route path="programme" element={<Programme />} />
         <Route path="eleves" element={<Eleves />} />
         <Route path="eleves/:id" element={<EleveFiche />} />
         <Route path="notes" element={<Notes />} />
@@ -128,6 +130,7 @@ export default function App() {
           {(s.peut("personnel.lire") || s.peut("enseignants.ecrire")) && <Route path="personnel" element={<Personnel />} />}
           <Route path="enseignants" element={<Navigate to="/personnel?service=enseignant" replace />} />
           {s.peut("pedagogie.lire") && <Route path="emploi" element={<Emploi />} />}
+          {s.peut("pedagogie.lire") && <Route path="programme" element={<Programme />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

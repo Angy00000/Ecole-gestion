@@ -7,6 +7,8 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { Spinner, ErrorBox, Empty, Textarea, useToast, PageHead } from "../components/ui";
 import { Semaine, Remediation, aujourdhui, lundiDe, dateFr } from "./PlaneteSuivi";
+import { ChoixObjectif, useProgrammeClasse } from "./Programme";
+import { activitesDuCreneau } from "../../api/v2/_programme.mjs";
 
 const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi"];
 
@@ -29,6 +31,8 @@ export function MonCahierJournal() {
   const [txt, setTxt] = useState({});
   const [busy, setBusy] = useState(null);
   const q = useQuery({ queryKey: ["planete", "cahier", classe?.id, lundi], queryFn: () => api.get("/planete/cahier", { classe_id: classe.id, semaine: lundi }), enabled: !!classe });
+  // Programme officiel (module « programme ») : l'enseignant relie chaque créneau à un objectif du programme de sa classe.
+  const pq = useProgrammeClasse(s.module("programme") ? classe?.id : null);
   if (cq.isLoading) return <Spinner />;
   if (cq.error) return <ErrorBox error={cq.error} />;
   if (!classe) return <Empty icon={CalendarDays} title="Aucune classe ne vous est encore attribuée">Demandez à la direction de vous attribuer votre classe.</Empty>;
@@ -48,6 +52,22 @@ export function MonCahierJournal() {
     } catch (e) { toast(e.message, "error"); }
     setBusy(null);
   };
+  const choisirObjectif = async (c, j, id) => {
+    const k = `${c.id}|${j}`, e = entree(c, j);
+    const avant = pq.data?.objectifs?.find((o) => o.id === e?.objectif_id);
+    const texte = k in txt ? txt[k] : e?.contenu || "";
+    // Texte vide ou encore égal à l'intitulé de l'objectif d'avant : l'intitulé du nouvel objectif le remplace.
+    const contenu = !texte || (avant && texte === avant.intitule) ? "" : texte;
+    setBusy(k);
+    try {
+      await api.put("/planete/cahier", { emploi_id: c.id, date: j, contenu, objectif_id: id });
+      await Promise.all([qc.invalidateQueries({ queryKey: ["planete", "cahier", classe.id, lundi] }), qc.invalidateQueries({ queryKey: ["programme", "classe", classe.id] })]);
+      setTxt((x) => { const y = { ...x }; delete y[k]; return y; });
+      toast(id ? "Objectif enregistré" : "Objectif retiré");
+    } catch (err) { toast(err.message, "error"); }
+    setBusy(null);
+  };
+  const nomObjectif = (id) => pq.data?.objectifs?.find((o) => o.id === id)?.intitule;
   return (
     <>
       <PageHead title="Cahier journal" sub={`Classe de ${classe.nom} · ce que vous avez fait à chaque créneau de l'emploi du temps`} />
@@ -81,6 +101,8 @@ export function MonCahierJournal() {
                         {ecrit
                           ? <Textarea rows={2} value={v} placeholder="Leçon, objectif, ce qui a été fait…" onChange={(ev) => setTxt((x) => ({ ...x, [k]: ev.target.value }))} onBlur={() => garder(c, j)} style={!v && passe ? { borderColor: "var(--coral)" } : undefined} />
                           : <div className={v ? "small" : "small muted"}>{v || "Non renseignée"}</div>}
+                        {ecrit && pq.data?.objectifs?.length > 0 && <ChoixObjectif programme={pq.data} mois={j?.slice(0, 7)} activites={activitesDuCreneau(c.activite)} value={e?.objectif_id} disabled={busy === k} onChange={(id) => choisirObjectif(c, j, id)} />}
+                        {!ecrit && e?.objectif_id && nomObjectif(e.objectif_id) && <div className="xs muted">Objectif du programme : {nomObjectif(e.objectif_id)}</div>}
                       </div>
                     );
                   })}

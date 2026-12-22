@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  ClipboardList, NotebookPen, Home, LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
+  ClipboardList, NotebookPen, BookMarked, Home, LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
   GraduationCap, CalendarClock, HandCoins, FileBarChart, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, FileText, Settings, Menu, LogOut, KeyRound, Moon, Sun, Search, CalendarRange, FileStack, ListChecks, ShieldCheck, Sparkles, Archive, Stethoscope, Shield, Landmark, Handshake, Megaphone } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../lib/session";
@@ -42,6 +42,7 @@ export const NAV = [
   { to: "/notes", label: "Notes et bulletins", icon: BookOpen, droit: "pedagogie.lire" },
   { to: "/absences", label: "Absences", icon: CalendarCheck, droit: "pedagogie.lire" },
   { to: "/emploi", label: "Emploi du temps", icon: CalendarClock, droit: "pedagogie.lire" },
+  { to: "/programme", label: "Programme et manuels", icon: BookMarked, droit: "pedagogie.lire", module: "programme" },
   { group: "Vie de l'école" },
   { to: "/directeur", label: "Espace Directeur", icon: ClipboardList, droit: "etablissement.ecrire", module: "directeur" },
   { to: "/annonces", label: "Annonces", icon: Megaphone },
@@ -70,6 +71,7 @@ export const NAV_PROF = [
   { group: "PLANETE" },
   { to: "/cahier-journal", label: "Cahier journal", icon: NotebookPen, module: "planete" },
   { to: "/remediation", label: "Remédiation", icon: ListChecks, module: "planete" },
+  { to: "/programme", label: "Programme du mois", icon: BookMarked, module: "programme" },
 ];
 
 /** Rubriques du menu que cette personne peut voir (sans groupe vide). Sert aussi à l'accueil en cartes. */

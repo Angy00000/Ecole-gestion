@@ -15,6 +15,7 @@ export const MODULES = [
   { code: "imprimes", titre: "Imprimés vierges", sub: "Fiches d'inscription, autorisations, règlements, convocations à imprimer.", defaut: true },
   { code: "archives", titre: "Archives officielles", sub: "NINEA, autorisation d'ouverture, RCCM, contrats et autres documents de l'école.", defaut: true },
   { code: "directeur", titre: "Espace Directeur", sub: "Le cahier des charges du directeur d'école : objectifs (CFEE, redoublement), statistiques sur 5 ans, visites de classe, contrôle et visa des cahiers, réunions avec procès-verbal, équipes, registres, patrimoine, sanctions, monographie, affichage.", defaut: false },
+  { code: "programme", titre: "Programme officiel et manuels", sub: "Objectifs du programme par classe, répartition par mois visée par la direction, objectif du jour dans le cahier journal, manuels de l'école et liste de fournitures.", defaut: false },
 ];
 
 const PAR_CODE = Object.fromEntries(MODULES.map((m) => [m.code, m]));
@@ -40,6 +41,7 @@ const CHEMINS = [
   ["/imprimes", "imprimes"],
   ["/archives", "archives"],
   ["/directeur", "directeur"],
+  ["/programme", "programme"],
 ];
 
 /** Module dont dépend une page, ou null pour les pages de base. */
