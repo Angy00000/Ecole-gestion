@@ -549,7 +549,7 @@ export function ExportBulletins({ classes, ecole }) {
     setBusy(null);
   };
   if (!classes.length) return <div className="card"><Empty title="Aucune classe pour ce cycle" /></div>;
-  const lien = `/bulletins?classe=${cid}&trimestre=${per}${eleve ? `&eleve=${eleve}` : ""}`;
+  const lien = `/bulletins/imprimer?classe=${cid}&trimestre=${per}${eleve ? `&eleve=${eleve}` : ""}&pdf=1`;
   const sansNotes = q.data && !q.data.matieres?.length;
   return (
     <div className="card">

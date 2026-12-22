@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
@@ -5,7 +6,7 @@ import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { note, date, TRIMESTRES } from "../lib/format";
 import { Spinner, ErrorBox } from "../components/ui";
-import Partager from "../components/Partager";
+import Partager, { fabriquerPdf } from "../components/Partager";
 
 const rang = (r, sexe) => `${r}${r === 1 ? (sexe === "F" ? "re" : "er") : "e"}`;
 
@@ -77,12 +78,45 @@ function Bulletin({ e, data, etab }) {
   );
 }
 
+// Nom du fichier PDF : un élève ou toute la classe.
+const nomPdf = (eleves, data) => eleves.length === 1 ? `Bulletin-T${data.trimestre}-${eleves[0].nom}-${eleves[0].prenom}` : `Bulletins-${data.classe.nom}-T${data.trimestre}`;
+
+// Attend que les bulletins soient affichés (polices, logo, réduction) avant de les capturer.
+async function attendreAffichage() {
+  await new Promise((r) => setTimeout(r, 300));
+  try { await document.fonts?.ready; } catch { /* rien */ }
+  const imgs = [...document.querySelectorAll(".print-page img")].filter((i) => !i.complete);
+  await Promise.all(imgs.map((i) => new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 5000); })));
+  await new Promise((r) => setTimeout(r, 300));
+}
+
 export default function Bulletins() {
   const s = useSession();
   const nav = useNavigate();
   const [p] = useSearchParams();
   const classe = p.get("classe"), trimestre = p.get("trimestre") || 1, seul = p.get("eleve");
   const { data, isLoading, error } = useQuery({ queryKey: ["bulletins", Number(classe), Number(trimestre)], queryFn: () => api.get("/bulletins", { classe_id: classe, trimestre }) });
+  // « PDF de la classe » : la page s'ouvre et télécharge tout de suite un seul PDF, un bulletin par page.
+  const auto = p.get("pdf") === "1";
+  const [pdf, setPdf] = useState(auto ? { etat: "attente" } : null);
+  const lance = useRef(false);
+  useEffect(() => {
+    if (!auto || !data || lance.current) return;
+    const liste = data.eleves.filter((e) => !seul || String(e.eleve_id) === seul);
+    if (!liste.length) { setPdf(null); return; }
+    lance.current = true;
+    (async () => {
+      try {
+        await attendreAffichage();
+        const file = await fabriquerPdf("A4", nomPdf(liste, data));
+        const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        setPdf({ etat: "ok", nom: file.name });
+      } catch (e) {
+        setPdf({ etat: "erreur", message: e?.message || "Le PDF n'a pas pu être préparé." });
+      }
+    })();
+  }, [auto, data, seul]);
   if (isLoading) return <Spinner />;
   if (error) return <div style={{ padding: 32 }}><ErrorBox error={error} /></div>;
   const eleves = data.eleves.filter((e) => !seul || String(e.eleve_id) === seul);
@@ -92,6 +126,7 @@ export default function Bulletins() {
       <div className="print-bar">
         <button className="btn" onClick={() => nav(-1)}><ArrowLeft size={17} />Retour</button>
         <span className="grow"><strong>{eleves.length} bulletin{eleves.length > 1 ? "s" : ""}</strong> — {data.classe.nom}, {TRIMESTRES[data.trimestre]}</span>
+        {pdf && <span className="small" style={{ flexBasis: "100%", order: 9, color: pdf.etat === "erreur" ? "var(--coral)" : undefined }}>{pdf.etat === "attente" ? `Préparation du PDF (${eleves.length} bulletin${eleves.length > 1 ? "s" : ""}, un par page)…` : pdf.etat === "ok" ? `PDF téléchargé : ${pdf.nom}. Il est prêt à imprimer, un bulletin par page. Si le téléchargement ne s'est pas lancé, utilisez le bouton PDF.` : `${pdf.message} Réessayez avec le bouton PDF.`}</span>}
         {eleves.length > 0 && <Partager format="A4" nom={eleves.length === 1 ? `Bulletin-T${data.trimestre}-${eleves[0].nom}-${eleves[0].prenom}` : `Bulletins-${data.classe.nom}-T${data.trimestre}`} telephone={eleves.length === 1 ? eleves[0].telephone : null} eleveId={eleves.length === 1 ? eleves[0].eleve_id : null} message={eleves.length === 1 ? `Bonjour, voici le bulletin du ${TRIMESTRES[data.trimestre]} de ${eleves[0].prenom} ${eleves[0].nom} (${data.classe.nom}). ${s.etablissement?.nom}` : `Bulletins ${data.classe.nom} — ${TRIMESTRES[data.trimestre]}`}
           destinataires={eleves.map((e) => ({ cle: e.inscription_id, nom: `${e.nom} ${e.prenom}`, telephone: e.telephone, eleve_id: e.eleve_id, fichier: `Bulletin-T${data.trimestre}-${e.nom}-${e.prenom}`, message: `Bonjour, voici le bulletin du ${TRIMESTRES[data.trimestre]} de ${e.prenom} ${e.nom} (${data.classe.nom}). ${s.etablissement?.nom}` }))} />}
         <button className="btn primary" onClick={() => window.print()}><Printer size={17} />Imprimer</button>

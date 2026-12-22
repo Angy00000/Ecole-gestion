@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, FileText, MessageSquareText, Upload } from "lucide-react";
+import { Plus, BookOpen, ClipboardList, Trophy, Printer, Pencil, Trash2, Save, FileText, MessageSquareText, Upload, FileDown } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { date, initiales, note, TRIMESTRES, today } from "../lib/format";
@@ -139,7 +139,10 @@ function Recap({ classe, trimestre }) {
       <div className="card">
         <div className="card-head" style={{ paddingBottom: 14 }}>
           <h3>Classement — {TRIMESTRES[trimestre]}</h3>
-          <button className="btn primary" onClick={() => nav(`/bulletins/imprimer?classe=${classe.id}&trimestre=${trimestre}`)} disabled={!data.stats.classes}><Printer size={16} />Imprimer les bulletins</button>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button className="btn" onClick={() => nav(`/bulletins/imprimer?classe=${classe.id}&trimestre=${trimestre}&pdf=1`)} disabled={!data.stats.classes} title="Un seul PDF avec tous les bulletins de la classe, un par page, à donner à imprimer"><FileDown size={16} />PDF de la classe</button>
+            <button className="btn primary" onClick={() => nav(`/bulletins/imprimer?classe=${classe.id}&trimestre=${trimestre}`)} disabled={!data.stats.classes}><Printer size={16} />Imprimer les bulletins</button>
+          </div>
         </div>
         {!data.eleves.length ? <Empty title="Aucun élève" /> : (
           <div className="table-wrap">
