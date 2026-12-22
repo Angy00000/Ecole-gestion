@@ -19,10 +19,10 @@ const ROUGE = "var(--coral)";
 const JOURS = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi"];
 const LETTRES = ["L", "M", "M", "J", "V"];
 const iso = (d) => d.toISOString().slice(0, 10);
-const aujourdhui = () => iso(new Date());
-const dateFr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
+export const aujourdhui = () => iso(new Date());
+export const dateFr = (d) => (d ? String(d).slice(0, 10).split("-").reverse().join("/") : "—");
 const decale = (d, n) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return iso(x); };
-const lundiDe = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return iso(x); };
+export const lundiDe = (d) => { const x = new Date(`${d}T12:00:00Z`); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return iso(x); };
 const moisCourt = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 
 function Kpi({ tone, label, value, sub }) {
@@ -61,7 +61,7 @@ function AActiver({ quoi }) {
   );
 }
 
-function Semaine({ lundi, onChange }) {
+export function Semaine({ lundi, onChange }) {
   return (
     <div className="row" style={{ gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <div className="seg">
@@ -424,11 +424,11 @@ function NotesPlanete({ cycle, tri }) {
 }
 
 // ── Remédiation : tests de positionnement et groupes de besoins ─────────────
-export function Remediation({ cycle }) {
+export function Remediation({ cycle, classeDefaut = "" }) {
   const s = useSession(), toast = useToast(), qc = useQueryClient();
   const [domaine, setDomaine] = useState("lecture");
   const [periode, setPeriode] = useState("debut");
-  const [cid, setCid] = useState("");
+  const [cid, setCid] = useState(classeDefaut ? String(classeDefaut) : "");
   const [modif, setModif] = useState({});
   const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ["planete", "remediation", cycle, cid], queryFn: () => api.get("/planete/remediation", { cycle, classe_id: cid || undefined }) });

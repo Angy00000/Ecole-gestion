@@ -101,7 +101,7 @@ export default function Dashboard() {
         <div className="dash accueil-tdb">
           <h2 className="accueil-tdb-titre c12">Tableau de bord</h2>
       <MiseEnRoute />
-      {pl.data?.totaux && (() => {
+      {s.module("planete") && pl.data?.totaux && (() => {
         const t = pl.data.totaux, sans = t.sans_extrait.f + t.sans_extrait.g, dates = t.dates_invalides + t.sans_date;
         const points = [
           !pl.data.code_ecole && "code école PLANETE à saisir",
@@ -122,15 +122,15 @@ export default function Dashboard() {
         );
       })()}
       {rappel && <div className="alert c12" style={{ margin: 0, alignItems: "center" }}><span style={{ flex: 1 }}>{derniere ? "Votre dernière sauvegarde date de plus d'une semaine." : "Aucune sauvegarde des données n'a encore été faite."}</span><Link className="btn sm" to="/parametres/sauvegarde">Faire la sauvegarde</Link></div>}
-      {data.documents?.conformite && <Conformite c={data.documents.conformite} />}
-      {data.documents?.echeances?.length > 0 && (
+      {s.module("archives") && data.documents?.conformite && <Conformite c={data.documents.conformite} />}
+      {s.module("archives") && data.documents?.echeances?.length > 0 && (
         <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
           <AlertTriangle size={18} />
           <span style={{ flex: 1 }}><strong>Échéances : </strong>{data.documents.echeances.map((e) => `${e.libelle} (${Number(e.jours) < 0 ? `en retard de ${-e.jours} j` : Number(e.jours) === 0 ? "aujourd'hui" : `dans ${e.jours} j`})`).join(" · ")}</span>
           <Link className="btn sm" to="/archives">Voir</Link>
         </div>
       )}
-      {data.documents && (Number(data.documents.expires) > 0 || Number(data.documents.bientot) > 0 || data.documents.manquants) && (
+      {s.module("archives") && data.documents && (Number(data.documents.expires) > 0 || Number(data.documents.bientot) > 0 || data.documents.manquants) && (
         <div className="alert c12" style={{ margin: 0, alignItems: "center" }}>
           <AlertTriangle size={18} />
           <span style={{ flex: 1 }}>

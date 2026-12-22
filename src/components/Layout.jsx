@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  Home, LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
+  ClipboardList, NotebookPen, Home, LayoutDashboard, Users, School, Wallet, Receipt, AlertTriangle, BookOpen, CalendarCheck,
   GraduationCap, CalendarClock, HandCoins, FileBarChart, Utensils, Shirt, PencilRuler, MoonStar, PartyPopper, FileText, Settings, Menu, LogOut, KeyRound, Moon, Sun, Search, CalendarRange, FileStack, ListChecks, ShieldCheck, Sparkles, Archive, Stethoscope, Shield, Landmark, Handshake, Megaphone } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "../lib/session";
+import { moduleDeChemin, MODULES } from "../lib/modules";
 import { api } from "../lib/api";
 import { ROLES, initiales } from "../lib/format";
 import MotDePasse from "../pages/MotDePasse";
@@ -20,37 +21,38 @@ export const NAV = [
   { to: "/eleves", label: "Élèves", icon: Users },
   { to: "/classes", label: "Classes et tarifs", icon: School },
   { to: "/listes", label: "Listes et états", icon: ListChecks },
-  { to: "/imprimes", label: "Imprimés vierges", icon: FileStack },
-  { to: "/planete", label: "PLANETE", icon: Landmark, droit: "eleves.lire" },
+  { module: "imprimes", to: "/imprimes", label: "Imprimés vierges", icon: FileStack },
+  { module: "planete", to: "/planete", label: "PLANETE", icon: Landmark, droit: "eleves.lire" },
   { group: "Paiements et caisse" },
-  { to: "/paiements", label: "Encaissements", icon: Wallet, droit: ["finances.lire", "finances.encaisser"] },
-  { to: "/caisse", label: "Caisse", icon: Landmark, droit: "finances.lire" },
-  { to: "/factures", label: "Factures mensuelles", icon: FileText, droit: "finances.lire" },
-  { to: "/impayes", label: "Impayés", icon: AlertTriangle, droit: "finances.lire" },
-  { to: "/recettes", label: "Recettes diverses", icon: HandCoins, droit: "depenses.lire" },
-  { to: "/depenses", label: "Dépenses", icon: Receipt, droit: "depenses.lire" },
-  { to: "/rapports", label: "Rapports", icon: FileBarChart, droit: "finances.lire" },
+  { module: "finances", to: "/paiements", label: "Encaissements", icon: Wallet, droit: ["finances.lire", "finances.encaisser"] },
+  { module: "finances", to: "/caisse", label: "Caisse", icon: Landmark, droit: "finances.lire" },
+  { module: "finances", to: "/factures", label: "Factures mensuelles", icon: FileText, droit: "finances.lire" },
+  { module: "finances", to: "/impayes", label: "Impayés", icon: AlertTriangle, droit: "finances.lire" },
+  { module: "finances", to: "/recettes", label: "Recettes diverses", icon: HandCoins, droit: "depenses.lire" },
+  { module: "finances", to: "/depenses", label: "Dépenses", icon: Receipt, droit: "depenses.lire" },
+  { module: "finances", to: "/rapports", label: "Rapports", icon: FileBarChart, droit: "finances.lire" },
   { group: "Services aux élèves" },
-  { to: "/services/uniforme", label: "Uniformes et tenues", icon: Shirt, droit: "finances.lire" },
-  { to: "/fournitures", label: "Fournitures et stock", icon: PencilRuler, droit: ["finances.lire", "stock.lire"] },
-  { to: "/services/cotisation", label: "Cotisation des fêtes", icon: PartyPopper, droit: "finances.lire" },
+  { module: "services", to: "/services/uniforme", label: "Uniformes et tenues", icon: Shirt, droit: "finances.lire" },
+  { module: "services", to: "/fournitures", label: "Fournitures et stock", icon: PencilRuler, droit: ["finances.lire", "stock.lire"] },
+  { module: "services", to: "/services/cotisation", label: "Cotisation des fêtes", icon: PartyPopper, droit: "finances.lire" },
   { group: "Activités à part" },
-  { to: "/services/cantine", label: "Cantine", icon: Utensils, droit: "finances.lire" },
-  { to: "/services/cours_soir", label: "Cours du soir", icon: MoonStar, droit: "finances.lire" },
+  { module: "services", to: "/services/cantine", label: "Cantine", icon: Utensils, droit: "finances.lire" },
+  { module: "services", to: "/services/cours_soir", label: "Cours du soir", icon: MoonStar, droit: "finances.lire" },
   { group: "Notes et cours" },
   { to: "/notes", label: "Notes et bulletins", icon: BookOpen, droit: "pedagogie.lire" },
   { to: "/absences", label: "Absences", icon: CalendarCheck, droit: "pedagogie.lire" },
   { to: "/emploi", label: "Emploi du temps", icon: CalendarClock, droit: "pedagogie.lire" },
   { group: "Vie de l'école" },
+  { to: "/directeur", label: "Espace Directeur", icon: ClipboardList, droit: "etablissement.ecrire", module: "directeur" },
   { to: "/annonces", label: "Annonces", icon: Megaphone },
   { to: "/personnel", label: "Personnel", icon: GraduationCap, droit: ["personnel.lire", "enseignants.ecrire"] },
-  { to: "/vie-scolaire", label: "Vie scolaire", icon: Shield, droit: "surveillance.lire" },
-  { to: "/infirmerie", label: "Infirmerie", icon: Stethoscope, droit: "infirmerie.lire" },
-  { to: "/evenements", label: "Événements", icon: Sparkles, droit: "evenements.lire" },
+  { module: "vie_scolaire", to: "/vie-scolaire", label: "Vie scolaire", icon: Shield, droit: "surveillance.lire" },
+  { module: "infirmerie", to: "/infirmerie", label: "Infirmerie", icon: Stethoscope, droit: "infirmerie.lire" },
+  { module: "evenements", to: "/evenements", label: "Événements", icon: Sparkles, droit: "evenements.lire" },
   { to: "/reunions", label: "Réunions", icon: Handshake },
   { group: "Réglages et sécurité" },
   { to: "/gardien", label: "Le Gardien", icon: ShieldCheck, gardien: true },
-  { to: "/archives", label: "Archives officielles", icon: Archive, droit: "etablissement.ecrire" },
+  { module: "archives", to: "/archives", label: "Archives officielles", icon: Archive, droit: "etablissement.ecrire" },
   { to: "/parametres", label: "Paramètres", icon: Settings },
 ];
 
@@ -65,11 +67,14 @@ export const NAV_PROF = [
   { group: "L'école" },
   { to: "/annonces", label: "Annonces", icon: Megaphone },
   { to: "/reunions", label: "Réunions", icon: Handshake },
+  { group: "PLANETE" },
+  { to: "/cahier-journal", label: "Cahier journal", icon: NotebookPen, module: "planete" },
+  { to: "/remediation", label: "Remédiation", icon: ListChecks, module: "planete" },
 ];
 
 /** Rubriques du menu que cette personne peut voir (sans groupe vide). Sert aussi à l'accueil en cartes. */
 export function menuVisible(s) {
-  return (s.espaceProf ? NAV_PROF : NAV).filter((n) => (!n.droit || [].concat(n.droit).some((d) => s.peut(d))) && (!n.gardien || s.gardien)).filter((n, i, arr) => !n.group || (arr[i + 1] && !arr[i + 1].group));
+  return (s.espaceProf ? NAV_PROF : NAV).filter((n) => (!n.module || s.module(n.module)) && (!n.droit || [].concat(n.droit).some((d) => s.peut(d))) && (!n.gardien || s.gardien)).filter((n, i, arr) => !n.group || (arr[i + 1] && !arr[i + 1].group));
 }
 
 export default function Layout() {
@@ -92,6 +97,8 @@ export default function Layout() {
   }, []);
 
   const u = s.user;
+  const m = moduleDeChemin(loc.pathname);
+  const moduleCache = m && !s.module(m) ? m : null;
   // Nombre d'annonces non lues (pastille dans le menu)
   const nonLues = useQuery({ queryKey: ["annonces-non-lues"], queryFn: () => api.get("/annonces/non-lues"), refetchInterval: 120e3, staleTime: 60e3 }).data?.n || 0;
   return (
@@ -136,12 +143,29 @@ export default function Layout() {
         </header>
         <BandeauHorsLigne />
         <AnnoncesAngy />
-        <main className="content"><Fil /><Outlet /></main>
+        <main className="content"><Fil />{moduleCache ? <ModuleCache code={moduleCache} /> : <Outlet />}</main>
       </div>
 
       {open && <div className="overlay" style={{ zIndex: 90 }} onClick={() => setOpen(false)} />}
       {mdp && <MotDePasse onClose={() => setMdp(false)} />}
       {search && <SearchPalette onClose={() => setSearch(false)} />}
+    </div>
+  );
+}
+
+// Page d'un module que l'école n'a pas activé : rien n'est effacé, il suffit de l'activer.
+function ModuleCache({ code }) {
+  const s = useSession();
+  const m = MODULES.find((x) => x.code === code);
+  return (
+    <div className="card" style={{ maxWidth: 560, margin: "40px auto" }}>
+      <div className="card-body">
+        <h3 style={{ marginTop: 0 }}>{m?.titre || "Ce module"} n'est pas activé</h3>
+        <p className="muted">Votre école a choisi de ne pas l'afficher. Ses données sont gardées et réapparaissent dès qu'il est activé.</p>
+        {s.peut("etablissement.ecrire")
+          ? <NavLink className="btn primary" to="/parametres/modules">Choisir les modules</NavLink>
+          : <p className="small muted">Demandez à la direction de l'activer dans Paramètres → Modules.</p>}
+      </div>
     </div>
   );
 }

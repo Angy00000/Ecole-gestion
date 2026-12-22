@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, ChevronUp, Rocket, BellRing, AlertCircle } from "lucide-react";
 import { api } from "../lib/api";
+import { useSession } from "../lib/session";
 
 // Guide de mise en route du tableau de bord : les étapes pour que l'école soit prête, cochées toutes seules,
 // puis les oublis (classes sans matières, élèves sans téléphone de parent…). « Plus tard » ne fait que repousser :
@@ -16,7 +17,9 @@ export default function MiseEnRoute() {
   const { data } = useQuery({ queryKey: ["mise-en-route"], queryFn: () => api.get("/mise-en-route"), staleTime: 30_000 });
   const [reporte, setReporte] = useState(() => Number(lire(cle())) > Date.now());
   const [ouvert, setOuvert] = useState(true);
-  const etapes = data?.etapes || [], oublis = data?.oublis || [];
+  const s = useSession();
+  // Sans le module « Paiements et caisse » (école sans frais), une classe sans mensualité n'est pas un oubli.
+  const etapes = data?.etapes || [], oublis = (data?.oublis || []).filter((o) => o.id !== "mensualite" || s.module("finances"));
   if (reporte || !etapes.length) return null;
   const faites = etapes.filter((e) => e.fait).length;
   const enRoute = faites === etapes.length;

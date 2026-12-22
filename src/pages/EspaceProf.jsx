@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Users, PenLine, CalendarCheck, CalendarClock, FileText, CalendarDays, ChevronRight, Handshake, Megaphone } from "lucide-react";
+import { NotebookPen, ListChecks, Users, PenLine, CalendarCheck, CalendarClock, FileText, CalendarDays, ChevronRight, Handshake, Megaphone } from "lucide-react";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 import { initiales } from "../lib/format";
@@ -36,6 +36,8 @@ export default function EspaceProf() {
     { to: "/notes", icon: PenLine, l: "Saisir les notes", d: "Devoirs et compositions", t: "gold" },
     { to: "/absences", icon: CalendarCheck, l: "Faire l'appel", d: "Absences et retards", t: "coral" },
     { to: "/emploi", icon: CalendarClock, l: "Emploi du temps", d: "Voir et imprimer", t: "azure" },
+    ...(s.module("planete") ? [{ to: "/cahier-journal", icon: NotebookPen, l: "Cahier journal", d: "PLANETE : chaque créneau", t: "rose" },
+      { to: "/remediation", icon: ListChecks, l: "Remédiation", d: "Tests de lecture et de maths", t: "azure" }] : []),
     { to: "/notes?vue=bulletins", icon: FileText, l: "Bulletins", d: "Moyennes et appréciations", t: "green" },
     { to: "/annonces", icon: Megaphone, l: "Annonces", d: "Informations de l'école", t: "coral" },
     { to: "/reunions", icon: Handshake, l: "Réunions", d: "Convocations et procès-verbaux", t: "teal" },

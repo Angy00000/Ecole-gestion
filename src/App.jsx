@@ -8,6 +8,9 @@ import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
 import Eleves from "./pages/Eleves";
 import Planete from "./pages/Planete";
+import EspaceDirecteur from "./pages/directeur/EspaceDirecteur";
+import ImpressionDirecteur from "./pages/directeur/ImpressionDirecteur";
+import { MonCahierJournal, MaRemediation } from "./pages/EspaceProfPlanete";
 import EleveFiche from "./pages/EleveFiche";
 import Classes from "./pages/Classes";
 import Parametres from "./pages/Parametres";
@@ -60,6 +63,8 @@ export default function App() {
       <Route path="reunions/:id/pv" element={<PvImpression />} />
       <Route element={<Layout />}>
         <Route index element={<EspaceProf />} />
+        <Route path="cahier-journal" element={<MonCahierJournal />} />
+        <Route path="remediation" element={<MaRemediation />} />
         <Route path="eleves" element={<Eleves />} />
         <Route path="eleves/:id" element={<EleveFiche />} />
         <Route path="notes" element={<Notes />} />
@@ -87,6 +92,7 @@ export default function App() {
         {s.peut("finances.lire") && <Route path="factures/imprimer" element={<FacturesImpression />} />}
         {s.peut("evenements.lire") && <Route path="evenements/:id/imprimer" element={<EvenementSupports />} />}
         {(s.peut("personnel.lire") || s.peut("enseignants.ecrire")) && <Route path="personnel/imprimer" element={<PersonnelImpression />} />}
+        {s.peut("etablissement.ecrire") && s.module("directeur") && <Route path="directeur/imprimer" element={<ImpressionDirecteur />} />}
         {s.peut("pedagogie.lire") && <Route path="bulletins/imprimer" element={<Bulletins />} />}
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
@@ -102,6 +108,7 @@ export default function App() {
           <Route path="annonces" element={<Annonces />} />
           {s.gardien && <Route path="gardien" element={<Gardien />} />}
           {s.peut("etablissement.ecrire") && <Route path="archives" element={<Archives />} />}
+          {s.peut("etablissement.ecrire") && <Route path="directeur" element={<EspaceDirecteur />} />}
           {(s.peut("finances.lire") || s.peut("finances.encaisser")) && <Route path="paiements" element={<Encaissements />} />}
           {s.peut("finances.lire") && <Route path="caisse" element={<Caisse />} />}
           {s.peut("finances.encaisser") && <Route path="paiements/groupe" element={<EncaissementGroupe />} />}

@@ -5,6 +5,7 @@ import zlib from "node:zlib";
 // ═══════════════════════════════════════════════════════════════════════════
 import crypto from "node:crypto";
 import * as PL from "./_planete.mjs";
+import * as DIR from "./_directeur.mjs";
 
 // ── SQL ────────────────────────────────────────────────────────────────────
 const CONN = process.env.DATABASE_URL;
@@ -165,7 +166,7 @@ const verifierEleve = async (ctx, eleveId) => {
 const ESPACE_PROF = new Set(["GET /auth/me", "POST /auth/password", "GET /bootstrap", "GET /annees", "GET /classes", "GET /dashboard",
   "GET /eleves", "GET /eleves/:id", "GET /classes/:id/matieres", "GET /evaluations", "POST /evaluations", "PUT /evaluations/:id", "DELETE /evaluations/:id",
   "GET /evaluations/:id/notes", "PUT /evaluations/:id/notes", "GET /bulletins", "PUT /appreciations", "GET /appel", "PUT /appel",
-  "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi",
+  "GET /absences", "PUT /absences/:id", "DELETE /absences/:id", "GET /emploi", "GET /planete/cahier", "PUT /planete/cahier", "GET /planete/remediation", "PUT /planete/remediation",
   "GET /reunions", "GET /reunions/:id", "GET /reunion-actions", "PUT /reunion-actions/:id",
   "GET /annonces", "GET /annonces/non-lues", "POST /annonces/:id/lu", "GET /annonces-angy"]);
 const espaceProf = (u) => !!u?.classe_seule && u.role !== "admin";
@@ -295,7 +296,7 @@ const pick = (obj, keys) => Object.fromEntries(keys.filter((k) => obj && k in ob
 const COLS_ELEVE = ["nom","prenom","sexe","date_naissance","lieu_naissance","adresse","pere_nom","pere_prenom","pere_profession","pere_telephone","mere_nom","mere_prenom","mere_profession","mere_telephone","tuteur_nom","tuteur_telephone","observations","statut","extrait_naissance","nationalite","langue","orphelin","handicap","motif_entree","statut_planete","prescolaire"];
 const COLS_CLASSE = ["nom","cycle","niveau_planete","type_classe","ordre","capacite","titulaire_id","bareme","frais_inscription","uniforme","tenue_sport","cours_soir","mensualite","mensualite_jan_fev","mensualite_cantine","mensualite_cantine_jan_fev","frais_cantine"];
 const COLS_INSC = ["classe_id","cantine","cours_soir","uniforme","tenue_sport","reduction_inscription","statut","mensualite_speciale","gratuit","inscription_offerte","date_inscription","type","cantine_debut","cantine_fin","cours_soir_debut","cours_soir_fin"];
-const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","rccm","forme_juridique","ipres_numero","css_numero","taux_at","cotisations_auto"];
+const COLS_ETAB = ["nom","slogan","adresse","telephones","email","site_web","ninea","bp","autorisation","logo","directeur","ville","fiche_infos","textes","modules","rccm","forme_juridique","ipres_numero","css_numero","taux_at","cotisations_auto"];
 const insertSql = (table, data) => {
   const k = Object.keys(data);
   return [`insert into ${table} (${k.join(",")}) values (${k.map((_, i) => `$${i + 1}`).join(",")}) returning *`, k.map((c) => data[c])];
@@ -503,9 +504,17 @@ route("GET", "/bootstrap", async (ctx) => {
 });
 
 // ── Établissement ─────────────────────────────────────────────────────────
+// Modules choisis par l'école : { code: true | false } (voir src/lib/modules.js). Un module désactivé est seulement caché.
+const CODES_MODULES = ["finances", "services", "planete", "vie_scolaire", "infirmerie", "evenements", "imprimes", "archives", "directeur"];
+function modulesValides(m) {
+  if (m == null) return null;
+  if (typeof m !== "object" || Array.isArray(m)) fail(400, "Réglage des modules invalide.");
+  return Object.fromEntries(CODES_MODULES.filter((k) => typeof m[k] === "boolean").map((k) => [k, m[k]]));
+}
 route("PUT", "/etablissement", async (ctx) => {
   exige(ctx, "etablissement.ecrire");
   const d = pick(ctx.body, COLS_ETAB);
+  if ("modules" in d) { d.modules = modulesValides(d.modules); await q("alter table app.etablissement add column if not exists modules jsonb"); }
   if ("taux_at" in d) d.taux_at = Math.min(10, Math.max(0, Number(d.taux_at) || 1));
   if ("nom" in d) requis(d, [["nom", "Le nom de l'école"]]);
   const r = await one(...updateSql("app.etablissement", 1, d, ", updated_at=now()"));
@@ -4616,7 +4625,12 @@ route("GET", "/planete/cahier", async (ctx) => {
           where classe_id=$1 and date_seance between $2 and $3 order by date_seance, id`, [ctx.query.classe_id, sem.lundi, sem.vendredi]]
       : ["select null::int as id where false"],
   ]);
-  return { semaine: sem, creneaux, entrees, cahier_pret: cahierOk };
+  // Visa de la direction pour cette semaine (montré à l'enseignant ; seule la direction vise).
+  const visa = await one(`select j.action, to_char(j.created_at, 'YYYY-MM-DD HH24:MI') as le, coalesce(u.prenom || ' ' || u.nom, '') as par
+    from app.journal j left join app.utilisateurs u on u.id=j.utilisateur_id
+    where j.action in ('visa_cahier', 'visa_retire') and j.entite='classe' and j.entite_id=$1 and j.details->>'semaine'=$2
+    order by j.created_at desc, j.id desc limit 1`, [Number(ctx.query.classe_id), sem.lundi]);
+  return { semaine: sem, creneaux, entrees, cahier_pret: cahierOk, visa: visa?.action === "visa_cahier" ? { le: visa.le, par: visa.par } : null };
 });
 
 // Renseigner (ou effacer) l'activité d'un créneau du cahier journal.
@@ -4788,6 +4802,193 @@ route("POST", "/planete/programmer", async (ctx) => {
     [m.classe_id, m.id, tri, type, date, m.bareme, ctx.user.id]]));
   await journal(ctx, "programmation_planete", "evaluation", null, { trimestre: tri, type, creees: nouvelles.length });
   return { creees: nouvelles.length, deja: cibles.length - nouvelles.length, classes: new Set(nouvelles.map((m) => m.classe_id)).size };
+});
+
+// ═══ Espace Directeur : le cahier des charges du directeur d'école (module « Espace Directeur ») ═══
+// Fiches du directeur dans app.dir_fiches (version 16) ; indicateurs calculés depuis ce que l'école saisit déjà.
+const DROIT_DIR = "etablissement.ecrire";
+let DIR_PRET = false;
+const directeurPret = async () => {
+  if (!DIR_PRET) {
+    const r = await one(`select to_regclass('app.dir_fiches') is not null as t, exists (select 1 from information_schema.columns where table_schema='app' and table_name='etablissement' and column_name='espace_directeur') as c`);
+    DIR_PRET = !!(r?.t && r?.c);
+  }
+  return DIR_PRET;
+};
+const exigeDirecteur = async (ctx) => {
+  exige(ctx, DROIT_DIR);
+  if (!(await directeurPret())) fail(409, "L'Espace Directeur est à activer une fois par la direction (bouton « Activer », rien n'est effacé).");
+};
+// Activation (une fois, rejouable) : une table et une colonne ajoutées, rien n'est modifié ni effacé.
+const SQL_DIRECTEUR = [
+  "create table if not exists app.dir_fiches (id integer generated by default as identity primary key, type text not null, sous_type text, date_fiche date, classe_id integer references app.classes(id) on delete set null, enseignant_id integer references app.enseignants(id) on delete set null, eleve_id integer references app.eleves(id) on delete cascade, data jsonb not null default '{}'::jsonb, created_by integer, created_at timestamp with time zone not null default now(), updated_at timestamp with time zone not null default now())",
+  "create index if not exists dir_fiches_type_date on app.dir_fiches (type, date_fiche)",
+  "alter table app.etablissement add column if not exists espace_directeur jsonb not null default '{}'::jsonb",
+];
+route("GET", "/directeur/etat", async (ctx) => { exige(ctx, DROIT_DIR); return { pret: await directeurPret() }; });
+route("POST", "/directeur/activer", async (ctx) => {
+  exige(ctx, DROIT_DIR);
+  await tx(SQL_DIRECTEUR.map((x) => [x]));
+  DIR_PRET = false;
+  await journal(ctx, "directeur_active", "etablissement", 1);
+  return { ok: await directeurPret() };
+});
+const lireReglagesDir = async () => ({ ...DIR.REGLAGES_DEFAUT, ...((await one("select espace_directeur as r from app.etablissement where id=1"))?.r || {}) });
+
+route("GET", "/directeur/reglages", async (ctx) => { exigeDirecteur(ctx); return lireReglagesDir(); });
+route("PUT", "/directeur/reglages", async (ctx) => {
+  await exigeDirecteur(ctx);
+  const r = DIR.reglagesValides({ ...(await lireReglagesDir()), ...(ctx.body || {}) });
+  await q("update app.etablissement set espace_directeur=$1, updated_at=now() where id=1", [r]);
+  await journal(ctx, "directeur_reglages", "etablissement", 1);
+  return r;
+});
+
+// Fiches (visites, réunions, contrôles, patrimoine, visites médicales, sanctions, équipes, CFEE, années passées).
+route("GET", "/directeur/fiches", async (ctx) => {
+  await exigeDirecteur(ctx);
+  const type = String(ctx.query.type || "");
+  if (!DIR.TYPES[type]) fail(400, "Type de fiche inconnu.");
+  const du = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.du || "") ? ctx.query.du : null;
+  const au = /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.au || "") ? ctx.query.au : null;
+  return q(`select f.id, f.type, f.sous_type, f.date_fiche::text as date_fiche, f.classe_id, f.enseignant_id, f.eleve_id, f.data,
+      to_char(f.created_at, 'YYYY-MM-DD HH24:MI') as cree_le, c.nom as classe, coalesce(en.prenom || ' ' || en.nom, '') as enseignant,
+      coalesce(el.prenom || ' ' || el.nom, '') as eleve, el.matricule, el.sexe
+    from app.dir_fiches f left join app.classes c on c.id=f.classe_id left join app.enseignants en on en.id=f.enseignant_id left join app.eleves el on el.id=f.eleve_id
+    where f.type=$1 and ($2::text is null or f.sous_type=$2) and ($3::date is null or f.date_fiche >= $3) and ($4::date is null or f.date_fiche <= $4)
+    order by f.date_fiche desc nulls last, f.id desc limit 2000`, [type, ctx.query.sous_type || null, du, au]);
+});
+const enregistrerFiche = async (ctx, id) => {
+  await exigeDirecteur(ctx);
+  const v = DIR.ficheValide(String(ctx.body?.type || ""), ctx.body);
+  if (v.erreur) fail(400, v.erreur);
+  const l = v.ligne;
+  const vals = [l.type, l.sous_type, l.date_fiche, l.classe_id, l.enseignant_id, l.eleve_id, l.data];
+  const r = id
+    ? await one(`update app.dir_fiches set type=$1, sous_type=$2, date_fiche=$3, classe_id=$4, enseignant_id=$5, eleve_id=$6, data=$7, updated_at=now() where id=$8 returning id`, [...vals, id])
+    : await one(`insert into app.dir_fiches (type, sous_type, date_fiche, classe_id, enseignant_id, eleve_id, data, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [...vals, ctx.user.id]);
+  if (!r) fail(404, "Fiche introuvable.");
+  await journal(ctx, id ? "directeur_fiche_modifiee" : "directeur_fiche", "dir_fiche", r.id, { type: l.type, sous_type: l.sous_type });
+  return r;
+};
+route("POST", "/directeur/fiches", (ctx) => enregistrerFiche(ctx, null));
+route("PUT", "/directeur/fiches/:id", (ctx) => enregistrerFiche(ctx, Number(ctx.params.id)));
+route("DELETE", "/directeur/fiches/:id", async (ctx) => {
+  await exigeDirecteur(ctx);
+  const r = await one("delete from app.dir_fiches where id=$1 returning id, type", [Number(ctx.params.id)]);
+  if (!r) fail(404, "Fiche introuvable.");
+  await journal(ctx, "directeur_fiche_supprimee", "dir_fiche", r.id, { type: r.type });
+  return { ok: true };
+});
+
+// Tableau de bord du directeur : indicateurs de l'année et des années passées (5 au plus), visites, rappels, alertes.
+route("GET", "/directeur/tableau", async (ctx) => {
+  await exigeDirecteur(ctx);
+  const reglages = await lireReglagesDir();
+  const auj = aujourdhuiIso();
+  const [annees, inscr, decisions, fiches, absences, appels] = await tx([
+    ["select id, libelle, debut::text as debut, fin::text as fin, active from app.annees order by debut desc"],
+    [`select i.annee_id, coalesce(e.sexe, 'M') as sexe, count(*) filter (where i.statut='active')::int as actifs, count(*) filter (where i.statut='abandon')::int as sorties
+      from app.inscriptions i join app.eleves e on e.id=i.eleve_id group by i.annee_id, coalesce(e.sexe, 'M')`],
+    [`select i.annee_id, coalesce(e.sexe, 'M') as sexe, a.decision from app.appreciations a join app.inscriptions i on i.id=a.inscription_id join app.eleves e on e.id=i.eleve_id
+      where a.decision is not null and i.statut='active' and a.trimestre = (select max(a2.trimestre) from app.appreciations a2 where a2.inscription_id=a.inscription_id and a2.decision is not null)`],
+    [`select id, type, sous_type, date_fiche::text as date_fiche, classe_id, enseignant_id, data from app.dir_fiches
+      where type in ('visite','reunion','controle','cfee','historique','sanction','patrimoine')`],
+    [`select i.annee_id, count(*)::int as n from app.absences a join app.inscriptions i on i.id=a.inscription_id where a.type='absence' group by i.annee_id`],
+    [`select j.entite_id as classe_id, j.details->>'date' as date from app.journal j where j.action='appel' and j.entite='classe' group by j.entite_id, j.details->>'date'`],
+  ]);
+  const active = annees.find((a) => a.active) || annees[0];
+  const sexe = (rows, f) => { const x = { f: 0, g: 0 }; for (const r of rows) { const n = f(r); if (r.sexe === "F") x.f += n; else x.g += n; } x.t = x.f + x.g; return x; };
+  const effClasse = new Map((await q("select classe_id, count(*)::int as n from app.inscriptions where statut='active' group by classe_id")).map((r) => [r.classe_id, r.n]));
+  const parAnnee = annees.slice(0, 5).map((a) => {
+    const ins = inscr.filter((r) => r.annee_id === a.id), dec = decisions.filter((r) => r.annee_id === a.id);
+    const h = fiches.find((f) => f.type === "historique" && f.data?.annee === a.libelle)?.data || null;
+    const cfee = fiches.find((f) => f.type === "cfee" && f.data?.annee === a.libelle)?.data || null;
+    let frequentation = null;
+    const ap = appels.filter((r) => r.date >= a.debut && r.date <= a.fin);
+    if (ap.length) {
+      const possibles = ap.reduce((t, r) => t + (effClasse.get(r.classe_id) || 0), 0);
+      const abs = absences.find((r) => r.annee_id === a.id)?.n || 0;
+      frequentation = possibles ? Math.max(0, Math.round((1 - abs / possibles) * 1000) / 10) : null;
+    }
+    return DIR.indicateursAnnee({
+      libelle: a.libelle, historique: h, cfee, frequentation: a.id === active?.id || frequentation != null ? frequentation : null,
+      effectif: sexe(ins, (r) => r.actifs), sorties: sexe(ins, (r) => r.sorties),
+      promus: sexe(dec, (r) => (/^admis/i.test(r.decision) ? 1 : 0)), redoublants: sexe(dec, (r) => (/redoubl/i.test(r.decision) ? 1 : 0)),
+    });
+  });
+  // Années passées saisies à la main, d'avant Easy School.
+  const connues = new Set(parAnnee.map((x) => x.annee));
+  const anciennes = fiches.filter((f) => f.type === "historique" && f.data?.annee && !connues.has(f.data.annee))
+    .map((f) => DIR.indicateursAnnee({ libelle: f.data.annee, historique: f.data, cfee: fiches.find((c) => c.type === "cfee" && c.data?.annee === f.data.annee)?.data || null }));
+  const historique = [...parAnnee, ...anciennes].sort((x, y) => String(y.annee).localeCompare(String(x.annee))).slice(0, 5);
+  // Année en cours : redoublants et extraits selon PLANETE (statut passant / redoublant), inscriptions au CI.
+  let courante = null;
+  if ((await planetePret()) && active) {
+    try {
+      const { s } = await donneesPlanete({ ...ctx, query: { annee_id: active.id } });
+      const ci = s.classes.filter((c) => c.niveau === "CI");
+      courante = {
+        effectif: { ...s.totaux.effectif, t: s.totaux.effectif.f + s.totaux.effectif.g },
+        redoublants: { ...s.totaux.redoublants, t: s.totaux.redoublants.f + s.totaux.redoublants.g },
+        sans_extrait: { ...s.totaux.sans_extrait, t: s.totaux.sans_extrait.f + s.totaux.sans_extrait.g },
+        extrait_inconnu: s.totaux.extrait_inconnu,
+        ci: ci.reduce((t, c) => ({ f: t.f + c.effectif.f, g: t.g + c.effectif.g, t: t.t + c.effectif.f + c.effectif.g }), { f: 0, g: 0, t: 0 }),
+        classes: s.classes.filter((c) => c.effectif.f + c.effectif.g > 0).map((c) => ({ id: c.id, nom: c.nom, niveau: c.niveau, effectif: c.effectif, redoublants: c.redoublants })),
+      };
+      courante.taux_redoublement = courante.effectif.t ? Math.round((courante.redoublants.t / courante.effectif.t) * 1000) / 10 : null;
+    } catch { courante = null; }
+  }
+  const visites = fiches.filter((f) => f.type === "visite" && f.date_fiche && (!active || (f.date_fiche >= active.debut && f.date_fiche <= active.fin)));
+  const enseignants = await q("select id, prenom, nom from app.enseignants where statut='actif' and service='enseignant' order by nom, prenom").catch(() => []);
+  const derniereVisite = enseignants.map((e) => ({ id: e.id, nom: `${e.prenom} ${e.nom}`, derniere: visites.filter((v) => v.enseignant_id === e.id).map((v) => v.date_fiche).sort().pop() || null, nb: visites.filter((v) => v.enseignant_id === e.id).length }));
+  const reunions = fiches.filter((f) => f.type === "reunion"), controles = fiches.filter((f) => f.type === "controle");
+  const classesActives = active ? await q("select id, nom from app.classes where annee_id=$1 order by ordre, nom", [active.id]) : [];
+  const controlesParClasse = classesActives.map((c) => ({ id: c.id, nom: c.nom, rappels: DIR.rappels(controles.filter((f) => f.classe_id === c.id), auj, ["preparation", "roulement", "repartition", "lecons"]) }));
+  const sanctions = fiches.filter((f) => f.type === "sanction" && active && f.date_fiche >= active.debut && f.date_fiche <= active.fin);
+  return {
+    aujourdhui: auj, annee: active ? { id: active.id, libelle: active.libelle } : null, reglages,
+    courante, historique,
+    visites: { ...DIR.bilanVisites(visites, { decharge: reglages.decharge, aujourdhui: auj }), par_maitre: derniereVisite },
+    reunions: DIR.rappels(reunions, auj, ["animation", "communautes", "performances"]),
+    controles: controlesParClasse,
+    sanctions: { positives: sanctions.filter((f) => f.sous_type === "positive").length, negatives: sanctions.filter((f) => f.sous_type === "negative").length },
+    patrimoine: { articles: fiches.filter((f) => f.type === "patrimoine").length },
+  };
+});
+
+// Registres matricules : élèves (tous ceux passés par l'école) et maîtres (le personnel enseignant).
+route("GET", "/directeur/registre-eleves", async (ctx) => {
+  await exigeDirecteur(ctx);
+  return q(`select e.id, e.matricule, e.nom, e.prenom, e.sexe, e.date_naissance::text as date_naissance, e.lieu_naissance, to_jsonb(e)->>'nationalite' as nationalite, to_jsonb(e)->>'extrait_naissance' as extrait_naissance,
+      coalesce(nullif(trim(coalesce(e.pere_prenom,'') || ' ' || coalesce(e.pere_nom,'')), ''), nullif(trim(coalesce(e.mere_prenom,'') || ' ' || coalesce(e.mere_nom,'')), ''), e.tuteur_nom) as parent,
+      coalesce(e.pere_telephone, e.mere_telephone, e.tuteur_telephone) as telephone, e.adresse, e.statut,
+      (select min(i.date_inscription)::text from app.inscriptions i where i.eleve_id=e.id) as date_entree,
+      (select c.nom from app.inscriptions i join app.classes c on c.id=i.classe_id join app.annees a on a.id=i.annee_id where i.eleve_id=e.id order by a.debut desc limit 1) as derniere_classe,
+      (select string_agg(a.libelle || ' : ' || c.nom, ' · ' order by a.debut) from app.inscriptions i join app.classes c on c.id=i.classe_id join app.annees a on a.id=i.annee_id where i.eleve_id=e.id) as parcours
+    from app.eleves e order by nullif(regexp_replace(coalesce(e.matricule,''), '\\D', '', 'g'), '')::numeric nulls last, e.matricule, e.nom`);
+});
+route("GET", "/directeur/registre-maitres", async (ctx) => {
+  await exigeDirecteur(ctx);
+  return q(`select e.id, to_jsonb(e)->>'matricule' as matricule, to_jsonb(e)->>'ien' as ien, e.nom, e.prenom, e.sexe, to_jsonb(e)->>'date_naissance' as date_naissance, to_jsonb(e)->>'lieu_naissance' as lieu_naissance, to_jsonb(e)->>'corps' as corps, to_jsonb(e)->>'grade' as grade, to_jsonb(e)->>'statut_agent' as statut_agent,
+      e.diplome, e.specialite, e.date_embauche::text as date_embauche, e.telephone, e.poste, e.statut,
+      (select string_agg(c.nom, ', ') from app.classes c join app.annees a on a.id=c.annee_id and a.active where c.titulaire_id=e.id) as classes
+    from app.enseignants e where coalesce(e.service, 'enseignant') = 'enseignant' order by e.nom, e.prenom`);
+});
+
+// Monographie : l'identité de l'école, ses chiffres, son personnel et son patrimoine, plus les textes du directeur.
+route("GET", "/directeur/monographie", async (ctx) => {
+  await exigeDirecteur(ctx);
+  const [[etab], classes, personnel, patrimoine] = await tx([
+    ["select x.nom, x.slogan, x.adresse, x.ville, x.telephones, x.email, x.directeur, x.autorisation, to_jsonb(x)->>'ninea' as ninea, to_jsonb(x)->'planete' as planete, x.espace_directeur from app.etablissement x where x.id=1"],
+    [`select c.nom, c.cycle, c.capacite, count(i.id) filter (where i.statut='active')::int as effectif,
+        count(i.id) filter (where i.statut='active' and e.sexe='F')::int as filles, coalesce(en.prenom || ' ' || en.nom, '') as titulaire
+      from app.classes c join app.annees a on a.id=c.annee_id and a.active left join app.inscriptions i on i.classe_id=c.id left join app.eleves e on e.id=i.eleve_id
+      left join app.enseignants en on en.id=c.titulaire_id group by c.id, en.prenom, en.nom order by c.ordre, c.nom`],
+    ["select coalesce(service, 'enseignant') as service, sexe, count(*)::int as n from app.enseignants where statut='actif' group by 1, 2"],
+    ["select sous_type, data from app.dir_fiches where type='patrimoine'"],
+  ]);
+  return { etablissement: { ...etab, espace_directeur: undefined }, reglages: { ...DIR.REGLAGES_DEFAUT, ...(etab?.espace_directeur || {}) }, sections: DIR.SECTIONS_MONOGRAPHIE, classes, personnel, patrimoine };
 });
 
 // ── Santé ─────────────────────────────────────────────────────────────────

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Pencil, CheckCircle2, Building2, CalendarRange, UsersRound, History, Tags, Trash2, DatabaseBackup, Download, FileJson, ShieldCheck } from "lucide-react";
+import { Plus, Pencil, CheckCircle2, Building2, CalendarRange, UsersRound, History, Tags, Trash2, DatabaseBackup, Download, FileJson, ShieldCheck, LayoutGrid } from "lucide-react";
+import { BASE, MODULES, reglageModules } from "../lib/modules";
 import { TYPES } from "../lib/format";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
@@ -539,10 +540,51 @@ function Sauvegarde() {
   );
 }
 
+// ── Modules : l'école choisit ce qu'elle utilise. Un module désactivé est seulement caché, ses données restent. ──
+function Modules() {
+  const s = useSession();
+  const toast = useToast();
+  const [v, setV] = useState(() => reglageModules(s.etablissement));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const peut = s.peut("etablissement.ecrire");
+  const avant = reglageModules(s.etablissement);
+  const change = MODULES.some((m) => v[m.code] !== avant[m.code]);
+  const save = async () => {
+    setBusy(true); setError(null);
+    try { await api.put("/etablissement", { modules: v }); toast("Modules enregistrés"); s.refresh(); }
+    catch (e) { setError(e); }
+    setBusy(false);
+  };
+  return (
+    <div className="card">
+      <div className="card-body stack" style={{ gap: 16 }}>
+        <div><h3>Modules de l'école</h3><p className="small muted" style={{ marginTop: 4 }}>Gardez seulement ce que votre école utilise : le menu devient plus simple. Un module désactivé est caché, rien n'est effacé, et tout revient dès que vous le réactivez.</p></div>
+        <ErrorBox error={error} />
+        <p className="small" style={{ background: "var(--surface-2)", padding: "12px 14px", borderRadius: 12, margin: 0 }}><strong>Toujours présent : </strong>{BASE}.</p>
+        {MODULES.map((m) => {
+          const bloque = m.requiert && !v[m.requiert];
+          const parent = MODULES.find((x) => x.code === m.requiert);
+          return (
+            <label key={m.code} className="check" style={{ alignItems: "flex-start", gap: 10, opacity: bloque ? 0.55 : 1 }}>
+              <input type="checkbox" disabled={!peut || bloque} checked={!!v[m.code] && !bloque} onChange={(e) => setV({ ...v, [m.code]: e.target.checked })} style={{ marginTop: 3 }} />
+              <span><strong>{m.titre}</strong><span className="small muted" style={{ display: "block" }}>{m.sub}{bloque ? ` Il faut d'abord activer « ${parent?.titre} ».` : ""}</span></span>
+            </label>
+          );
+        })}
+      </div>
+      {peut && <div className="modal-foot" style={{ borderRadius: "0 0 18px 18px" }}>
+        <button className="btn primary" onClick={save} disabled={busy || !change}>{busy ? "Enregistrement…" : "Enregistrer"}</button>
+      </div>}
+    </div>
+  );
+}
+
 export default function Parametres() {
   const s = useSession();
   const tabs = [
     ["etablissement", "Établissement", true, Building2],
+    ["modules", "Modules", s.peut("etablissement.ecrire"), LayoutGrid],
     ["annees", "Années scolaires", true, CalendarRange],
     ["types-paiement", "Types de paiement", s.peut("finances.lire"), Tags],
     ["utilisateurs", "Utilisateurs", s.peut("utilisateurs"), UsersRound],
@@ -561,6 +603,7 @@ export default function Parametres() {
           <Routes>
             <Route index element={<Navigate to="etablissement" replace />} />
             <Route path="etablissement" element={<Etablissement />} />
+            {s.peut("etablissement.ecrire") && <Route path="modules" element={<Modules />} />}
             <Route path="annees" element={<Annees />} />
             <Route path="types-paiement" element={<TypesPaiement />} />
             {s.peut("utilisateurs") && <Route path="utilisateurs" element={<Utilisateurs />} />}

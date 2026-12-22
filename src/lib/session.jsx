@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, getToken, setToken, setOnExpire } from "./api";
+import { droitMasque, moduleActif } from "./modules";
 
 const Ctx = createContext(null);
 const ANNEE = "eg2_annee";
@@ -36,7 +37,8 @@ export function SessionProvider({ children }) {
     bootError: boot.error,
     gardien: !!boot.data?.gardien,
     espaceProf: !!boot.data?.user?.classe_seule && boot.data?.user?.role !== "admin",
-    peut: (droit) => (boot.data?.droits || []).some((d) => d === "*" || d === droit),
+    peut: (droit) => !droitMasque(boot.data?.etablissement, droit) && (boot.data?.droits || []).some((d) => d === "*" || d === droit),
+    module: (code) => moduleActif(boot.data?.etablissement, code), // module choisi par l'école (Paramètres → Modules)
     login: (t) => { setToken(t); setTok(t); },
     logout: async () => {
       const { etatHorsLigne, viderCopie } = await import("./horsLigne");

@@ -1,0 +1,27 @@
+// Espace Directeur : validation des fiches et calcul des indicateurs (node tests/directeur.mjs).
+import { ficheValide, indicateursAnnee, bilanVisites, rappels, reglagesValides } from "../api/v2/_directeur.mjs";
+let ko = 0;
+const a = (c, m) => { if (!c) { console.log("ÉCHEC", m); ko++; } else console.log("ok", m); };
+a(ficheValide("visite", { date_fiche: "2026-12-14", enseignant_id: 3, data: { duree: 60, objet: "Lecture" } }).ligne?.data.duree === 60, "visite valide");
+a(ficheValide("visite", { date_fiche: "2026-12-14" }).erreur, "visite sans maître refusée");
+a(ficheValide("reunion", { date_fiche: "2026-12-14", sous_type: "inconnu" }).erreur, "réunion catégorie inconnue refusée");
+a(ficheValide("controle", { date_fiche: "2026-12-14", sous_type: "roulement", classe_id: 2, data: { etat: "vise" } }).ligne?.sous_type === "roulement", "contrôle valide");
+a(ficheValide("patrimoine", { sous_type: "mobilier", data: {} }).erreur, "patrimoine sans désignation refusé");
+a(ficheValide("cfee", { data: { annee: "2025-2026", presents_f: 10 } }).ligne, "CFEE valide");
+a(ficheValide("cfee", { data: { annee: "2025" } }).erreur, "CFEE année mal écrite refusée");
+a(ficheValide("nimporte", {}).erreur, "type inconnu refusé");
+const i = indicateursAnnee({ libelle: "2025-2026", effectif: { f: 50, g: 50, t: 100 }, sorties: { f: 3, g: 2, t: 5 }, promus: { f: 45, g: 43, t: 88 }, redoublants: { f: 5, g: 7, t: 12 }, cfee: { presents_f: 20, presents_g: 20, admis_f: 12, admis_g: 9 } });
+a(i.taux_redoublement === 12 && i.taux_promotion === 88, "taux redoublement et promotion");
+a(i.taux_abandon === 4.8 && i.cfee.taux === 52.5, "taux abandon et CFEE");
+const h = indicateursAnnee({ libelle: "2022-2023", historique: { effectif_f: 40, effectif_g: 60, redoublants_f: 4, redoublants_g: 6 } });
+a(h.saisie_main && h.taux_redoublement === 10, "année passée saisie à la main");
+const v = [{ date_fiche: "2026-12-15", enseignant_id: 1, data: { duree: 300 } }, { date_fiche: "2026-12-17", enseignant_id: 2, data: { duree: 300 } }, { date_fiche: "2026-11-01", enseignant_id: 3, data: { duree: 60 } }];
+const b1 = bilanVisites(v, { decharge: true, aujourdhui: "2026-12-18" });
+a(b1.maitres === 2 && b1.heures === 10 && b1.atteint, "objectif déchargé atteint");
+const b2 = bilanVisites([], { decharge: false, aujourdhui: "2026-12-18" });
+a(!b2.atteint && b2.objectif.maitres === 1, "non déchargé sans visite");
+const r = rappels([{ sous_type: "animation", date_fiche: "2026-12-01" }], "2026-12-22", ["animation", "communautes"]);
+a(r[0].en_retard && r[0].depuis === 21 && r[1].derniere === null, "rappels réunions");
+const g = reglagesValides({ decharge: 1, objectif_cfee: "60", edt: [{ jour: 2, debut: "08:00", fin: "10:00", activite: "Visites" }, { activite: "" }] });
+a(g.decharge && g.objectif_cfee === 60 && g.edt.length === 1, "réglages");
+process.exitCode = ko ? 1 : 0;
