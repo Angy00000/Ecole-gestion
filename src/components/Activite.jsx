@@ -2,7 +2,7 @@ import { NavLink, useSearchParams } from "react-router-dom";
 import { School, Utensils, MoonStar } from "lucide-react";
 
 // L'école, la cantine et les cours du soir sont gérés à part : chacun a sa caisse, ses dépenses,
-// ses recettes, ses impayés, ses factures et ses rapports. Un même reçu peut contenir des lignes de plusieurs
+// ses recettes, ses impayés et ses rapports. Les factures, elles, regroupent tout sur une seule facture par élève. Un même reçu peut contenir des lignes de plusieurs
 // activités : chaque ligne est comptée dans la sienne.
 export const ACTIVITES = {
   ecole: { nom: "École", titre: "École", icon: School },
@@ -35,7 +35,7 @@ export function BandeauActivite({ act }) {
   const a = ACTIVITES[act], I = a.icon;
   const q = `?activite=${act}`;
   const liens = [[`/services/${act}`, "Élèves et paiements"], [`/caisse${q}`, "Caisse"], [`/depenses${q}`, "Dépenses"], [`/recettes${q}`, "Recettes"],
-    [`/impayes${q}`, "Impayés"], [`/factures${q}`, "Factures"], [`/rapports${q}`, "Rapport"]];
+    [`/impayes${q}`, "Impayés"], [`/factures`, "Factures (avec l'école)"], [`/rapports${q}`, "Rapport"]];
   return (
     <div className="card" style={{ marginBottom: 18, padding: "14px 18px" }}>
       <div className="row" style={{ gap: 10, flexWrap: "wrap", alignItems: "center" }}>
